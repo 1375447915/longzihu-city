@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>郑州 · 04-JuBu 数字孪生城市展示系统</title>
 <link rel="icon" href="data:," />
-<link rel="stylesheet" href="./css/style.css?v=20261229p" />
+<link rel="stylesheet" href="./css/style.css?v=20261230a" />
 <script type="importmap">
 {
   "imports": {
@@ -97,6 +97,11 @@
       <span class="lamp-state" id="lamp-state">待夜间点亮</span>
       <button id="btn-lamp" class="lamp-switch on" title="路灯开关：控制 5,736 盏路灯的亮灭" aria-pressed="true"><i></i></button>
     </div>
+    <div class="lamp-row">
+      <span class="lamp-label"><i class="lamp-ico"></i>写实画质</span>
+      <span class="lamp-state lit" id="ultra-state">超写实开启</span>
+      <button id="btn-ultra" class="lamp-switch on" title="写实画质：后期调色 / 环境反射 / 溢光 / 胶片质感，关闭可省显卡" aria-pressed="true"><i></i></button>
+    </div>
   </section>
 
   <section class="card">
@@ -145,6 +150,6 @@
 
 <div id="toast" class="toast" hidden></div>
 
-<script type="module" src="./js/app.js?v=20261229p"></script>
+<script type="module" src="./js/app.js?v=20261230a"></script>
 </body>
 </html>

@@ -7,6 +7,11 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ------------------------------ 常量 --------------------------------------
 const LON0 = 113.7991525;
@@ -136,6 +141,9 @@ function init() {
       uSun: { value: new THREE.Color(0xffe7b8) },
       uSunDir: { value: new THREE.Vector3(0, 0, 1) },
       uNight: { value: 0 },
+      uCloud: { value: 0.30 },
+      uTime: { value: 0 },
+      uLinearOut: { value: 1 },
     },
     vertexShader: `
       varying vec3 vDir;
@@ -145,31 +153,83 @@ function init() {
       }`,
     fragmentShader: `
       uniform vec3 uTop, uHorizon, uSun, uSunDir;
-      uniform float uNight;
+      uniform float uNight, uCloud, uTime, uLinearOut;
       varying vec3 vDir;
       float sHash(vec2 p) {
         p = fract(p * vec2(127.1, 311.7));
         p += dot(p, p + 34.23);
         return fract(p.x * p.y);
       }
+      float vNoise(vec2 p) {
+        vec2 i = floor(p), f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        float a = sHash(i);
+        float b = sHash(i + vec2(1.0, 0.0));
+        float c = sHash(i + vec2(0.0, 1.0));
+        float d = sHash(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+      }
+      float fbm(vec2 p) {
+        float v = 0.0, a = 0.5;
+        mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+        for (int i = 0; i < 5; i++) {
+          v += a * vNoise(p);
+          p = rot * p * 2.03 + 11.7;
+          a *= 0.5;
+        }
+        return v;
+      }
       void main() {
         vec3 d = normalize(vDir);
+        vec3 sd = normalize(uSunDir);
         float h = clamp(d.z, 0.0, 1.0);
-        vec3 col = mix(uHorizon, uTop, pow(h, 0.58));
-        float sd = max(dot(d, normalize(uSunDir)), 0.0);
-        col += uSun * (pow(sd, 22.0) * 0.35 + pow(sd, 220.0) * 0.9);
-        // 夜间 / 黄昏：地平线城市灯光晕（暖色 + 冷色分层，随方位轻微起伏）
-        float hz = exp(-h * 10.0);
+        float mu = clamp(dot(d, sd), -1.0, 1.0);
+        float dayness = 1.0 - uNight;
+        float duskK = smoothstep(0.0, 0.32, uNight) * (1.0 - smoothstep(0.50, 0.88, uNight));
+
+        // 基础渐变（保留时段配置色）+ 地平线大气增亮
+        vec3 col = mix(uHorizon, uTop, pow(h, 0.45));
+        float hz = exp(-h * 6.0);
+        col = mix(col, uHorizon * 1.08, hz * 0.20);
+
+        // 大气散射：太阳方位的 Rayleigh / Mie 前向散射与日晕
+        float phaseR = 0.75 * (1.0 + mu * mu);
+        float g = 0.76;
+        float phaseM = (1.0 - g * g) / pow(max(1.0 + g * g - 2.0 * g * mu, 1e-4), 1.5);
+        float sunUp = smoothstep(-0.14, 0.22, mu + 0.14);
+        col += uSun * (phaseM * 0.0055 + phaseR * 0.028) * (0.35 + 0.65 * dayness) * sunUp;
+        float disc = smoothstep(0.99955, 0.99985, mu);
+        float halo = pow(max(mu, 0.0), 700.0);
+        col += uSun * (disc * 4.2 + halo * 0.42) * (0.5 + 0.5 * dayness);
+
+        // 地平线城市光晕（夜色 / 黄昏）
         float az = atan(d.y, d.x);
         float glowVar = 0.62 + 0.24 * sin(az * 2.0 + 0.7) + 0.14 * sin(az * 5.0 - 1.3);
-        col += vec3(0.95, 0.52, 0.24) * hz * 0.30 * uNight * glowVar;
-        col += vec3(0.30, 0.42, 0.62) * hz * 0.16 * uNight;
-        // 薄云带：极淡的横向层积云，打破纯色渐变
-        float band = sin(d.x * 9.0 + d.y * 7.0 + h * 26.0) * 0.5 + 0.5;
-        col += vec3(0.20, 0.24, 0.30) * smoothstep(0.62, 1.0, band) * smoothstep(0.02, 0.16, h) * (1.0 - smoothstep(0.16, 0.42, h)) * (1.0 - 0.55 * uNight) * 0.10;
-        // 星空（仅夜间高仰角，稀疏微闪）
+        col += vec3(0.95, 0.52, 0.24) * hz * 0.42 * uNight * glowVar;
+        col += vec3(0.30, 0.42, 0.62) * hz * 0.24 * uNight;
+
+        // 云层：平面投影 fbm + 太阳方向自阴影 + 时段染色
+        if (d.z > 0.012) {
+          vec2 uv = d.xy / (d.z + 0.14);
+          uv *= vec2(1.0, 1.32);
+          vec2 drift = vec2(uTime * 0.0045, uTime * 0.0018);
+          float shape = fbm(uv * 0.55 + drift) * 0.74 + fbm(uv * 1.75 - drift * 1.6 + 13.0) * 0.26;
+          float th = 0.585 - (uCloud - 0.30) * 0.32;
+          float cl = smoothstep(th, th + 0.135, shape);
+          float nSun = fbm((uv + sd.xy * 0.24) * 0.55 + drift);
+          float lit = clamp((shape - nSun) * 2.1 + 0.55, 0.0, 1.0);
+          vec3 clDark = mix(uTop * 0.62, uHorizon * 0.54, 0.45) * (0.50 + 0.45 * dayness);
+          vec3 clLit = mix(vec3(0.97), uSun * 1.02 + 0.26, 0.38) * (0.82 + 0.22 * dayness);
+          vec3 clCol = mix(clDark, clLit, lit) * (1.0 - 0.62 * uNight);
+          clCol += vec3(0.58, 0.24, 0.09) * duskK * pow(max(mu, 0.0), 2.4) * lit * 0.75;
+          clCol += vec3(0.20, 0.10, 0.06) * duskK * (1.0 - lit) * 0.35;
+          float fade = smoothstep(0.012, 0.17, d.z);
+          col = mix(col, clCol, cl * fade * 0.88);
+        }
+
+        // 夜间星空：高仰角稀疏微闪
         if (uNight > 0.45 && d.z > 0.10) {
-          vec2 sp = d.xy / (d.z + 0.42) * 190.0;
+          vec2 sp = d.xy / (d.z + 0.42) * 210.0;
           vec2 cell = floor(sp);
           vec2 fp = fract(sp) - 0.5;
           float rnd = sHash(cell);
@@ -178,6 +238,7 @@ function init() {
           col += vec3(0.80, 0.86, 1.0) * star * tw * clamp((uNight - 0.45) * 2.0, 0.0, 1.0) * 0.85;
         }
         if (d.z < 0.0) col = mix(uHorizon, uTop * 0.65, clamp(-d.z * 2.0, 0.0, 1.0));
+        if (uLinearOut > 0.5) col = pow(max(col, vec3(0.0)), vec3(2.2));
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -193,7 +254,7 @@ function init() {
   //   → Schlick 菲涅尔（F0≈0.02）混合天空/城市反射 → 多向风浪 + 阵风调制的波面法线
   //   → 太阳窄高光核 + 宽波光带（随细碎涟漪闪烁）→ 岸线浅滩亮带与细浪花
   //   → 夜景：湖面倒映城市灯火（近水平反射方向的暖色碎片）与月光波光
-  const depthTex = new THREE.TextureLoader().load('./assets/water_depth.png?v=20261229p');
+  const depthTex = new THREE.TextureLoader().load('./assets/water_depth.png?v=20261230a');
   depthTex.colorSpace = THREE.NoColorSpace;
   depthTex.wrapS = depthTex.wrapT = THREE.ClampToEdgeWrapping;
   depthTex.minFilter = depthTex.magFilter = THREE.LinearFilter;
@@ -383,6 +444,7 @@ function init() {
   scene.add(gridHelper);
 
   applyTime('day');
+  initUltraPipeline();
   buildStaticUI();
   bindUI();
 
@@ -402,6 +464,7 @@ function onResize() {
   orthoCam.left = -1600 * a; orthoCam.right = 1600 * a;
   orthoCam.top = 1600; orthoCam.bottom = -1600; orthoCam.updateProjectionMatrix();
   renderer.setSize(w, h);
+  if (ULTRA.composer) ULTRA.composer.setSize(w, h);
 }
 
 // ------------------------------ 光照时段 ----------------------------------
@@ -419,11 +482,13 @@ function applyTime(key) {
   hemi.groundColor.setHex(c.hemiGround);
   hemi.intensity = c.hemiInt;
   amb.intensity = c.ambInt;
-  skyMat.uniforms.uTop.value.setHex(c.top);
-  skyMat.uniforms.uHorizon.value.setHex(c.horizon);
-  skyMat.uniforms.uSun.value.setHex(c.sunGlow);
+  // 天空着色器在“显示色数值”空间合成，输出前转线性交给 OutputPass（ACES + sRGB）
+  skyMat.uniforms.uTop.value.setHex(c.top, THREE.LinearSRGBColorSpace);
+  skyMat.uniforms.uHorizon.value.setHex(c.horizon, THREE.LinearSRGBColorSpace);
+  skyMat.uniforms.uSun.value.setHex(c.sunGlow, THREE.LinearSRGBColorSpace);
   skyMat.uniforms.uSunDir.value.copy(dir);
   skyMat.uniforms.uNight.value = key === 'night' ? 1.0 : (key === 'dusk' ? 0.38 : 0.0);
+  if (skyMat.uniforms.uCloud) skyMat.uniforms.uCloud.value = key === 'night' ? 0.24 : (key === 'dusk' ? 0.44 : 0.32);
   if (waterUniforms) waterUniforms.uNight.value = key === 'night' ? 1.0 : (key === 'dusk' ? 0.45 : 0.0);
   fog.color.setHex(c.fog);
   fog.density = $('chk-fog').checked ? c.fogDensity : 0;
@@ -449,7 +514,345 @@ function applyTime(key) {
   applyFarCityTime(key);
   LAMP.time = key;
   applyLampLevel();
+  applyPostForTime(key);
   document.querySelectorAll('.time-btn').forEach(b => b.classList.toggle('active', b.dataset.time === key));
+}
+
+// ------------------------------ 超写实渲染管线（ULTRA） ------------------------------
+const ULTRA = {
+  on: true, ready: false, composer: null, renderPass: null, bloom: null, output: null, grade: null,
+  pmrem: null, envScene: null, envSkyMat: null, envRT: null, envDirty: true,
+  leafTex: null, roadRoughTex: null, roadNormalTex: null, envMats: [], envTex: null,
+  onBtn: null, stateEl: null,
+};
+
+const GRADE_SHADER = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uVignette: { value: 0.2 },
+    uGrain: { value: 0.016 },
+    uContrast: { value: 1.05 },
+    uSat: { value: 1.07 },
+    uGain: { value: 1.0 },
+    uCA: { value: 0.0055 },
+    uSharp: { value: 0.22 },
+    uWB: { value: new THREE.Vector3(1.0, 1.0, 1.0) },
+    uShadowTint: { value: new THREE.Vector3(0.0, 0.0, 0.0) },
+    uHighlightTint: { value: new THREE.Vector3(0.0, 0.0, 0.0) },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uTime, uVignette, uGrain, uContrast, uSat, uCA, uSharp, uGain;
+    uniform vec3 uWB, uShadowTint, uHighlightTint;
+    varying vec2 vUv;
+    float gHash(vec2 p) {
+      p = fract(p * vec2(443.897, 441.423));
+      p += dot(p, p.yx + 19.19);
+      return fract((p.x + p.y) * p.x);
+    }
+    void main() {
+      vec2 dc = vUv - 0.5;
+      float r2 = dot(dc, dc);
+      vec2 off = dc * r2 * uCA;
+      vec3 col;
+      col.r = texture2D(tDiffuse, vUv + off).r;
+      col.g = texture2D(tDiffuse, vUv).g;
+      col.b = texture2D(tDiffuse, vUv - off).b;
+      // 轻微 USM 锐化（摄影镜头感）
+      if (uSharp > 0.001) {
+        vec2 px = vec2(1.0 / 1600.0, 1.0 / 1000.0) * 1.6;
+        vec3 blur = texture2D(tDiffuse, vUv + vec2(px.x, 0.0)).rgb
+                  + texture2D(tDiffuse, vUv - vec2(px.x, 0.0)).rgb
+                  + texture2D(tDiffuse, vUv + vec2(0.0, px.y)).rgb
+                  + texture2D(tDiffuse, vUv - vec2(0.0, px.y)).rgb;
+        col += (col - blur * 0.25) * uSharp;
+      }
+      col *= uWB * uGain;
+      col = (col - 0.5) * uContrast + 0.5;
+      float l = dot(clamp(col, 0.0, 1.0), vec3(0.2126, 0.7152, 0.0722));
+      col = mix(vec3(l), col, uSat);
+      col += uShadowTint * (1.0 - smoothstep(0.0, 0.42, l)) * 0.06;
+      col += uHighlightTint * smoothstep(0.55, 1.0, l) * 0.06;
+      float v = smoothstep(0.86, 0.30, length(dc));
+      col *= mix(1.0, v, uVignette);
+      float gr = gHash(gl_FragCoord.xy + fract(uTime) * 137.0) - 0.5;
+      col += gr * uGrain * (0.35 + 0.65 * (1.0 - l));
+      gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+    }`,
+};
+
+// 各时段后期参数（bloom 阈值基于线性 HDR 亮度）
+const POST_CFG = {
+  day: { bloomStrength: 0.10, bloomRadius: 0.50, bloomTh: 1.38, gain: 1.0, vignette: 0.18, grain: 0.012, contrast: 1.13, sat: 1.15, wb: [1.02, 1.0, 0.975], shadow: [0.0, 0.004, 0.010], hi: [0.010, 0.005, 0.0] },
+  dusk: { bloomStrength: 0.28, bloomRadius: 0.58, bloomTh: 1.02, gain: 1.0, vignette: 0.22, grain: 0.020, contrast: 1.06, sat: 1.09, wb: [1.02, 1.0, 0.972], shadow: [0.004, 0.0, 0.006], hi: [0.014, 0.006, 0.0] },
+  night: { bloomStrength: 0.56, bloomRadius: 0.68, bloomTh: 0.54, gain: 1.26, vignette: 0.22, grain: 0.022, contrast: 1.07, sat: 1.08, wb: [0.972, 1.0, 1.04], shadow: [0.0, 0.004, 0.010], hi: [0.010, 0.005, 0.0] },
+};
+
+function mulberry32u(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function makeCanvasTex(size, draw, srgb) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  draw(cv.getContext('2d'), size);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+
+// 程序化叶片 / 花带贴图：灰度调制的碎叶纹理，乘到材质基色上形成细碎明暗
+function makeLeafTex() {
+  return makeCanvasTex(512, (ctx, s) => {
+    const rnd = mulberry32u(20261230);
+    ctx.fillStyle = 'rgb(118,128,104)';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 46; i++) {
+      const g = 84 + rnd() * 74 | 0;
+      const x = rnd() * s, y = rnd() * s, r = 36 + rnd() * 78;
+      const gd = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gd.addColorStop(0, `rgba(${g + 22},${g + 30},${g + 12},0.42)`);
+      gd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gd;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+    }
+    for (let i = 0; i < 3200; i++) {
+      const g = 96 + rnd() * 78 | 0;
+      const a = 0.5 + rnd() * 0.45;
+      ctx.fillStyle = `rgba(${g},${Math.min(255, g + 10)},${Math.max(0, g - 14)},${a})`;
+      const x = rnd() * s, y = rnd() * s, w = 2.6 + rnd() * 7.5, h = 1.2 + rnd() * 3.0, rot = rnd() * Math.PI;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+      ctx.beginPath(); ctx.ellipse(0, 0, w, h, 0, 0, 6.2832); ctx.fill();
+      ctx.restore();
+    }
+  }, true);
+}
+
+// 沥青路面的粗糙度贴图：斑驳磨损（值越低越反光）+ 细砂砾噪点
+function makeRoadRoughTex() {
+  return makeCanvasTex(512, (ctx, s) => {
+    const rnd = mulberry32u(77123);
+    ctx.fillStyle = 'rgb(210,210,210)';
+    ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 70; i++) {
+      const g = 150 + rnd() * 105 | 0;
+      const x = rnd() * s, y = rnd() * s, r = 22 + rnd() * 80;
+      const gd = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gd.addColorStop(0, `rgba(${g},${g},${g},0.55)`);
+      gd.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = gd;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+    }
+    const img = ctx.getImageData(0, 0, s, s), d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const n = (rnd() - 0.5) * 46;
+      d[i] = Math.max(40, Math.min(255, d[i] + n));
+      d[i + 1] = Math.max(40, Math.min(255, d[i + 1] + n));
+      d[i + 2] = Math.max(40, Math.min(255, d[i + 2] + n));
+    }
+    ctx.putImageData(img, 0, 0);
+  }, false);
+}
+
+// 由高度噪声生成切线空间法线贴图（细颗粒路面起伏）
+function makeRoadNormalTex() {
+  const S = 256;
+  const rnd = mulberry32u(9917);
+  const raw = new Float32Array(S * S);
+  for (let i = 0; i < raw.length; i++) raw[i] = rnd();
+  // 简单 3x3 平滑两遍，避免过锐
+  const h = new Float32Array(S * S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    let v = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      v += raw[((y + dy + S) % S) * S + ((x + dx + S) % S)];
+    }
+    h[y * S + x] = v / 9;
+  }
+  const cv = document.createElement('canvas'); cv.width = cv.height = S;
+  const ctx = cv.getContext('2d');
+  const img = ctx.createImageData(S, S), d = img.data;
+  const K = 3.2;
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const hx = h[y * S + ((x + 1) % S)] - h[y * S + ((x - 1 + S) % S)];
+    const hy = h[((y + 1) % S) * S + x] - h[((y - 1 + S) % S) * S + x];
+    let nx = -hx * K, ny = -hy * K, nz = 1;
+    const l = Math.hypot(nx, ny, nz);
+    nx /= l; ny /= l; nz /= l;
+    const i = (y * S + x) * 4;
+    d[i] = (nx * 0.5 + 0.5) * 255; d[i + 1] = (ny * 0.5 + 0.5) * 255; d[i + 2] = (nz * 0.5 + 0.5) * 255; d[i + 3] = 255;
+  }
+  ctx.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(cv);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.NoColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+}
+
+function ensureUltraTextures() {
+  if (ULTRA.leafTex) return;
+  ULTRA.leafTex = makeLeafTex();
+  ULTRA.roadRoughTex = makeRoadRoughTex();
+  ULTRA.roadNormalTex = makeRoadNormalTex();
+}
+
+// 材质真实感增强：只调 PBR 参数与程序化细节贴图，不改几何与场景结构
+function enhanceMaterials(rootObj) {
+  ensureUltraTextures();
+  const seen = new Set();
+  rootObj.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || seen.has(m.uuid)) continue;
+      seen.add(m.uuid);
+      if (!m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial) continue;
+      const nm = m.name || '';
+      // 环境反射只给有光泽的材质（玻璃幕墙 / 金属 / 车漆），避免全局 IBL 把地面和远景冲白
+      let envK = 0;
+      if (/幕墙|玻璃|采光顶|橱窗|中心水景池/.test(nm)) envK = 1.05;
+      else if (/铝框|车漆|镀铬|轮毂|钢杆|深古铜|天线|桅杆/.test(nm)) envK = 1.25;
+      else if ((m.metalness ?? 0) > 0.45 || (m.roughness ?? 1) < 0.42) envK = 1.0;
+      if (envK > 0) {
+        m.envMapIntensity = envK;
+        ULTRA.envMats.push(m);
+      }
+
+      if (/^树叶_/.test(nm)) {
+        m.map = ULTRA.leafTex;
+        m.roughness = 0.72;
+        m.needsUpdate = true;
+      } else if (/^设施_花带_(?!砖沿)/.test(nm)) {
+        m.roughness = 0.80;
+      }
+      if (/^路面_沥青/.test(nm)) {
+        m.roughnessMap = ULTRA.roadRoughTex;
+        m.normalMap = ULTRA.roadNormalTex;
+        m.normalScale = new THREE.Vector2(0.35, 0.35);
+        if (m.roughness !== undefined) m.roughness = 0.88;
+        m.needsUpdate = true;
+      } else if (/^路面_施工便道/.test(nm)) {
+        m.roughnessMap = ULTRA.roadRoughTex;
+        m.needsUpdate = true;
+      }
+      if (/^车漆_/.test(nm)) {
+        m.roughness = Math.max(0.14, (m.roughness ?? 0.3) * 0.8);
+        m.envMapIntensity = 1.35;
+        m.needsUpdate = true;
+      }
+    }
+  });
+}
+
+function initUltraPipeline() {
+  if (!renderer) return;
+  ensureUltraTextures();
+  try {
+    // 半浮点 HDR 目标 + 4×MSAA（保留抗锯齿），供后期链路使用
+    const rt = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, samples: 4 });
+    rt.texture.name = 'UltraScene';
+    ULTRA.composer = new EffectComposer(renderer, rt);
+    ULTRA.composer.setPixelRatio(renderer.getPixelRatio());
+    ULTRA.composer.setSize(window.innerWidth, window.innerHeight);
+    ULTRA.renderPass = new RenderPass(scene, activeCam);
+    ULTRA.composer.addPass(ULTRA.renderPass);
+    ULTRA.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.25, 0.6, 0.9);
+    ULTRA.composer.addPass(ULTRA.bloom);
+    ULTRA.output = new OutputPass();
+    ULTRA.composer.addPass(ULTRA.output);
+    ULTRA.grade = new ShaderPass(GRADE_SHADER);
+    ULTRA.composer.addPass(ULTRA.grade);
+    ULTRA.ready = true;
+    ULTRA.envDirty = true;
+    applyPostForTime(currentTime);
+  } catch (e) {
+    console.warn('[ULTRA] 后期管线初始化失败，回退基础渲染', e);
+    ULTRA.ready = false;
+    ULTRA.composer = null;
+  }
+}
+
+// 用当前天空生成 PMREM 环境贴图：给玻璃、金属、车漆提供真实环境反射与间接光
+function buildEnvMap() {
+  if (!ULTRA.ready || !renderer || !skyMat) return;
+  try {
+    if (!ULTRA.pmrem) ULTRA.pmrem = new THREE.PMREMGenerator(renderer);
+    if (!ULTRA.envScene) {
+      ULTRA.envScene = new THREE.Scene();
+      const mat = skyMat.clone();
+      mat.depthTest = true; mat.depthWrite = true;
+      ULTRA.envSkyMat = mat;
+      ULTRA.envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 40, 20), mat));
+    }
+    const su = skyMat.uniforms, eu = ULTRA.envSkyMat.uniforms;
+    for (const k of ['uTop', 'uHorizon', 'uSun', 'uSunDir']) {
+      if (eu[k] && su[k] && eu[k].value && eu[k].value.copy) eu[k].value.copy(su[k].value);
+    }
+    for (const k of ['uNight', 'uCloud', 'uTime']) if (eu[k] && su[k]) eu[k].value = su[k].value;
+    if (eu.uLinearOut) eu.uLinearOut.value = 1;
+    const rt = ULTRA.pmrem.fromScene(ULTRA.envScene, 0.035, 1, 200);
+    if (ULTRA.envRT) ULTRA.envRT.dispose();
+    ULTRA.envRT = rt;
+    ULTRA.envTex = rt.texture;
+    for (const m of ULTRA.envMats) {
+      if (m.envMap !== ULTRA.envTex) { m.envMap = ULTRA.envTex; m.needsUpdate = true; }
+    }
+  } catch (e) {
+    console.warn('[ULTRA] 环境贴图生成失败', e);
+  }
+  ULTRA.envDirty = false;
+}
+
+function applyPostForTime(key) {
+  const p = POST_CFG[key] || POST_CFG.day;
+  if (ULTRA.bloom) {
+    ULTRA.bloom.strength = p.bloomStrength;
+    ULTRA.bloom.radius = p.bloomRadius;
+    ULTRA.bloom.threshold = p.bloomTh;
+  }
+  if (ULTRA.grade) {
+    const u = ULTRA.grade.uniforms;
+    u.uVignette.value = p.vignette; u.uGrain.value = p.grain;
+    u.uContrast.value = p.contrast; u.uSat.value = p.sat;
+    u.uWB.value.set(p.wb[0], p.wb[1], p.wb[2]);
+    u.uGain.value = p.gain ?? 1.0;
+    u.uShadowTint.value.set(p.shadow[0], p.shadow[1], p.shadow[2]);
+    u.uHighlightTint.value.set(p.hi[0], p.hi[1], p.hi[2]);
+  }
+  ULTRA.envDirty = true;
+}
+
+function setUltra(on, quiet) {
+  ULTRA.on = !!on;
+  if (skyMat && skyMat.uniforms.uLinearOut) skyMat.uniforms.uLinearOut.value = ULTRA.on ? 1 : 0;
+  if (ULTRA.ready) ULTRA.envDirty = true;
+  if (ULTRA.onBtn) {
+    ULTRA.onBtn.classList.toggle('on', ULTRA.on);
+    ULTRA.onBtn.setAttribute('aria-pressed', ULTRA.on ? 'true' : 'false');
+  }
+  if (ULTRA.stateEl) {
+    ULTRA.stateEl.textContent = ULTRA.on ? '超写实开启' : '基础渲染';
+    ULTRA.stateEl.classList.toggle('lit', ULTRA.on);
+  }
+  if (!quiet && typeof toast === 'function') {
+    toast(ULTRA.on ? '超写实画质已开启' : '已切换为基础渲染（更省显卡）');
+  }
 }
 
 // ------------------------------ 径向渐变贴图 --------------------------------
@@ -764,7 +1167,7 @@ function buildRidgeMesh(radius, baseH, ampH, seed) {
 async function initFarCity() {
   let fc;
   try {
-    const res = await fetch('./assets/far_city.json?v=20261229p');
+    const res = await fetch('./assets/far_city.json?v=20261230a');
     fc = await res.json();
   } catch (e) { console.warn('far_city.json 读取失败', e); return; }
   const group = new THREE.Group();
@@ -900,7 +1303,7 @@ function applyFarCityTime(key) {
 // ------------------------------ 加载模型 ----------------------------------
 async function loadMetaAndModel() {
   try {
-    const r = await fetch('./assets/scene_meta.json?v=20261229p');
+    const r = await fetch('./assets/scene_meta.json?v=20261230a');
     sceneMeta = await r.json();
     updateKPI(sceneMeta.data_stats || {});
     updateChart(sceneMeta.data_stats || {});
@@ -912,7 +1315,7 @@ async function loadMetaAndModel() {
 
   const loader = new GLTFLoader();
   loader.load(
-    './assets/zhengzhou_04jubu.glb?v=20261229p',
+    './assets/zhengzhou_04jubu.glb?v=20261230a',
     (gltf) => {
       $('load-stage').textContent = '正在构建图层与建筑索引…';
       $('load-bar').style.width = '88%';
@@ -1015,10 +1418,11 @@ async function loadMetaAndModel() {
       BUILDINGS.sort((a, b) => b.height - a.height);
       BUILDINGS.forEach((b, i) => { b.index = i; for (const m of b.meshes) m.userData._bIdx = i; });
       mergeBuildingsByMaterial();
+      enhanceMaterials(root);
       initLampSystem();
       window.__CITY__ = {
         scene, root, renderer, BUILDINGS, buildingMeshes, controls, camera: () => activeCam, goPreset, applyTime,
-        setLampSwitch, LAMP, FAR, waterUniforms, skyMat,
+        setLampSwitch, LAMP, FAR, waterUniforms, skyMat, ULTRA, setUltra, buildEnvMap, applyPostForTime, POST_CFG,
       };
       window.__WATER_CHECK__ = {
         meshes: layerObjects.water.filter(o => o.material === waterMaterial).length,
@@ -1208,7 +1612,8 @@ function bindUI() {
     else document.exitFullscreen?.();
   };
   $('btn-shot').onclick = () => {
-    renderer.render(scene, activeCam);
+    if (ULTRA.on && ULTRA.ready && ULTRA.composer) ULTRA.composer.render();
+    else renderer.render(scene, activeCam);
     const a = document.createElement('a');
     a.href = renderer.domElement.toDataURL('image/png');
     a.download = `郑州04JuBu_${currentPreset}.png`;
@@ -1224,6 +1629,10 @@ function bindUI() {
   LAMP.stateEl = $('lamp-state');
   if (LAMP.onBtn) LAMP.onBtn.onclick = () => setLampSwitch(!LAMP.on);
   applyLampLevel();
+  ULTRA.onBtn = $('btn-ultra');
+  ULTRA.stateEl = $('ultra-state');
+  if (ULTRA.onBtn) ULTRA.onBtn.onclick = () => setUltra(!ULTRA.on);
+  setUltra(ULTRA.on, true);
   $('chk-grid').onchange = e => { gridHelper.visible = e.target.checked; };
   $('chk-fog').onchange = e => applyTime(document.querySelector('.time-btn.active')?.dataset.time || 'day');
 
@@ -1440,7 +1849,7 @@ const _ZAXIS = new THREE.Vector3(0, 0, 1);
 
 async function initTraffic() {
   try {
-    const res = await fetch('./assets/traffic.json?v=20261229p');
+    const res = await fetch('./assets/traffic.json?v=20261230a');
     const tj = await res.json();
     setupTraffic(tj);
   } catch (e) {
@@ -1637,10 +2046,14 @@ function animate() {
     if (k >= 1) flyAnim = null;
   }
   if (waterUniforms) waterUniforms.uTime.value = _now * 0.001;
+  if (skyMat && skyMat.uniforms.uTime) skyMat.uniforms.uTime.value = _now * 0.001;
+  if (ULTRA.grade) ULTRA.grade.uniforms.uTime.value = _now * 0.001;
+  if (ULTRA.envDirty && ULTRA.ready) buildEnvMap();
   updateTraffic(_dt);
   updateLampLights(_now, false);
   controls.update();
-  renderer.render(scene, activeCam);
+  if (ULTRA.on && ULTRA.ready && ULTRA.composer) ULTRA.composer.render();
+  else renderer.render(scene, activeCam);
   updateHUD();
 }
 
