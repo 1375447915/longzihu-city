@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>郑州龙子湖数字孪生城市 · GitHub 上传与上线指南</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1c2430;--muted:#5f6b7a;--line:#e3e8ef;--acc:#2563eb;--acc2:#0f9d58;--warn:#b45309;--warnbg:#fff7e6;--code:#0f172a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.75 "Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+.wrap{max-width:960px;margin:0 auto;padding:28px 20px 70px}
+header{background:linear-gradient(135deg,#0b1a30,#1c3c6b);color:#fff;border-radius:16px;padding:30px 34px;box-shadow:0 12px 30px rgba(11,26,48,.18)}
+header h1{margin:0 0 8px;font-size:26px;letter-spacing:.5px}
+header p{margin:0;color:#c8d9f0;font-size:14px}
+.badge{display:inline-block;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:2px 12px;font-size:12px;margin-right:8px;margin-top:10px}
+.callout{background:var(--warnbg);border-left:4px solid var(--warn);border-radius:8px;padding:14px 18px;margin:22px 0;color:#7c4a06}
+.callout b{color:#92400e}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:24px 28px;margin:18px 0;box-shadow:0 2px 10px rgba(20,40,70,.04)}
+h2{margin:0 0 14px;font-size:20px;color:#0f2747;display:flex;align-items:center;gap:10px}
+h2 .num{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:8px;background:var(--acc);color:#fff;font-size:14px;font-weight:700}
+h3{margin:20px 0 8px;font-size:16px;color:#1e3a5f}
+ol,ul{padding-left:22px;margin:8px 0}
+li{margin:6px 0}
+code{background:#eef2f7;border-radius:5px;padding:1px 6px;font:13px/1.5 Consolas,monospace;color:#0b3a75}
+pre{background:var(--code);color:#e6edf7;border-radius:10px;padding:16px 18px;overflow:auto;font:13px/1.65 Consolas,monospace;margin:12px 0}
+pre code{background:none;color:inherit;padding:0}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:14px}
+th,td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+th{background:#f1f5fa;color:#1e3a5f;font-weight:600}
+.tag{display:inline-block;background:#e8f5ec;color:var(--acc2);border-radius:999px;padding:1px 10px;font-size:12px;font-weight:600}
+.tag.p{background:#eef2ff;color:#4338ca}
+.note{background:#f0f6ff;border-left:4px solid var(--acc);border-radius:8px;padding:12px 16px;margin:14px 0;color:#264470;font-size:14px}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}
+.shots figure{margin:0}
+.shots img{width:100%;height:150px;object-fit:cover;border-radius:10px;border:1px solid var(--line);display:block}
+.shots figcaption{text-align:center;font-size:12px;color:var(--muted);margin-top:6px}
+a{color:var(--acc);text-decoration:none}
+a:hover{text-decoration:underline}
+footer{text-align:center;color:var(--muted);font-size:13px;margin-top:30px}
+@media(max-width:700px){.shots{grid-template-columns:1fr}.wrap{padding:16px 12px 50px}header{padding:22px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>郑州 · 04-JuBu 龙子湖数字孪生城市</h1>
+  <p>网页版上传 GitHub 与免费上线操作手册 · 大白话一步一步照着点</p>
+  <div><span class="badge">私有 GitHub 仓库</span><span class="badge">Cloudflare Pages 免费建站</span><span class="badge">网页版 92 MB</span></div>
+</header>
+
+<div class="callout">
+  <b>先记住一句话：代码私有，网址公开。</b><br>
+  GitHub 免费版规定「私有仓库不能开 Pages 建站」，私有仓库要建站得开付费的 GitHub Pro。
+  所以采用免费组合：源码放在你的<b>私有 GitHub 仓库</b>，再由 <b>Cloudflare Pages</b> 读取这个私有仓库、发布成一个公开网址。
+  访客只能看到网页，看不到你的仓库。
+</div>
+
+<div class="card">
+  <h2><span class="num">1</span>先在本地打开看看（不用联网）</h2>
+  <div class="shots">
+    <figure><img src="docs/01_夜景核心区.png" alt="夜景核心区"><figcaption>夜景核心区</figcaption></figure>
+    <figure><img src="docs/02_白天全域鸟瞰.png" alt="白天全域鸟瞰"><figcaption>白天全域鸟瞰</figcaption></figure>
+    <figure><img src="docs/03_中心广场.png" alt="中心广场"><figcaption>中心广场</figcaption></figure>
+  </div>
+  <ol>
+    <li>双击本目录里的 <code>start.bat</code>（Windows 一键启动，会自动打开浏览器）。</li>
+    <li>没自动打开就手动输入：<code>http://127.0.0.1:8765/index.html</code>。</li>
+    <li>首次要加载 72.5 MB 的 3D 模型，等 3～10 秒，建议 Chrome 或 Edge。</li>
+  </ol>
+  <div class="note">如果双击没反应：在本目录空白处按住 Shift + 右键 →「在此处打开 PowerShell 窗口」→ 输入 <code>python start_server.py</code> 回车。</div>
+</div>
+
+<div class="card">
+  <h2><span class="num">2</span>上传到 GitHub 私有仓库</h2>
+  <h3>方式 A：双击一键脚本 <span class="tag">推荐</span></h3>
+  <ol>
+    <li><b>先生成访问令牌</b>：GitHub → 右上角头像 → <b>Settings</b> → 最底 <b>Developer settings</b> → <b>Personal access tokens</b> → <b>Tokens (classic)</b> → <b>Generate new token (classic)</b> → Note 填 <code>upload</code> → 过期选 90 天 → 勾选 <code>repo</code> 整项 → 点 <b>Generate token</b> → 复制 <code>ghp_</code> 开头的那串（<b>只显示一次</b>，先存记事本）。</li>
+    <li>双击本目录里的 <code>upload_github.bat</code>。</li>
+    <li>按提示依次输入：GitHub 用户名、刚才那串令牌、仓库名（直接回车默认 <code>longzihu-city</code>，只能用英文小写、数字和连字符）。</li>
+    <li>脚本自动完成 4 件事：<b>创建私有仓库 → 初始化 Git → 提交文件 → 上传 96 MB</b>。等 1～5 分钟，看到成功提示和仓库地址即完成。</li>
+  </ol>
+  <div class="note">令牌只用于本次上传，脚本结束后自动从 Git 配置里清除，不会留在仓库里。用完建议去 GitHub → Settings → Developer settings → Personal access tokens → Delete 删掉令牌。</div>
+  <h3>方式 B：不用脚本，自己敲命令</h3>
+  <ol>
+    <li>先按上面第 1 步生成令牌。</li>
+    <li>GitHub → 头像 → <b>Your repositories</b> → <b>New</b> → 填 <code>longzihu-city</code> → 勾选 <b>Private</b> → <b>不要</b>勾选「Add a README file」→ <b>Create repository</b>。</li>
+    <li>在本目录空白处 Shift + 右键 →「在此处打开 PowerShell 窗口」，按顺序粘贴执行（换成你自己的用户名和邮箱）：</li>
+  </ol>
+<pre><code>git config user.name "你的GitHub用户名"
+git config user.email "你的GitHub邮箱"
+git add .
+git commit -m "郑州龙子湖数字孪生城市网页版"
+git branch -M main
+git remote add origin https://github.com/你的GitHub用户名/longzihu-city.git
+git push -u origin main</code></pre>
+  <div class="note">弹出登录框时：用户名填 GitHub 用户名，<b>密码粘贴 <code>ghp_</code> 令牌</b>（不是登录密码）。上传 96 MB 约 1～5 分钟。</div>
+</div>
+
+<div class="card">
+  <h2><span class="num">3</span>开启免费公开网址（Cloudflare Pages）</h2>
+  <ol>
+    <li>注册并登录 <a href="https://dash.cloudflare.com">dash.cloudflare.com</a>（免费版够用）。</li>
+    <li>左侧 <b>Workers &amp; Pages</b> → <b>Create</b> → <b>Pages</b> → <b>Connect to Git</b>。</li>
+    <li>首次授权 GitHub：点 <b>Connect GitHub</b> → 选 <b>Only select repositories</b> → 只勾选刚才那个私有仓库 → <b>Install &amp; Authorize</b>（其他仓库不给权限，最安全）。</li>
+    <li>选中 <code>longzihu-city</code> 仓库 → <b>Begin setup</b>。</li>
+    <li>构建设置按表填（纯静态网页，<b>不需要构建</b>）：</li>
+  </ol>
+  <table>
+    <tr><th>项目</th><th>填什么</th></tr>
+    <tr><td>Project name</td><td><code>longzihu-city</code>（会成为网址的一部分）</td></tr>
+    <tr><td>Production branch</td><td><code>main</code></td></tr>
+    <tr><td>Framework preset</td><td><b>None</b></td></tr>
+    <tr><td>Build command</td><td><b>留空</b></td></tr>
+    <tr><td>Build output directory</td><td><code>/</code>（根目录，即 <code>index.html</code> 所在层）</td></tr>
+  </table>
+  <ol start="6">
+    <li>点 <b>Save and Deploy</b>，等 1～3 分钟出现绿色 <b>Success</b>。</li>
+    <li>拿到网址，形如 <code>https://longzihu-city.pages.dev</code>，发给别人即可直接看 3D 城市，无需登录 GitHub。</li>
+  </ol>
+  <div class="note">如果 Cloudflare 打开慢（国内网络偶发），可用 <a href="https://app.netlify.com">app.netlify.com</a>：「Add new site → Import an existing project → GitHub」，构建命令同样留空、发布目录填 <code>/</code>。</div>
+</div>
+
+<div class="card">
+  <h2><span class="num">4</span>以后改了场景，怎么更新线上版本</h2>
+  <p>原项目的 <code>web/</code> 目录才是源文件，这个仓库只是它的发布副本。更新三步：</p>
+  <ol>
+    <li>把 <code>web/</code> 里改好的文件复制到本发布目录覆盖（主要是 <code>index.html</code>、<code>js/app.js</code>、<code>css/style.css</code>、<code>assets/</code>），记得同步改 <code>index.html</code> 和 <code>js/app.js</code> 里的版本戳（例如 <code>?v=20261229p</code> 改成新值），避免浏览器缓存旧文件。</li>
+    <li>在本目录打开 PowerShell，执行：</li>
+  </ol>
+<pre><code>git add .
+git commit -m "更新场景"
+git push</code></pre>
+  <ol start="3">
+    <li>Cloudflare Pages 会自动重新发布，1～3 分钟后刷新线上网址就是新版，<b>不用再去 Cloudflare 点按钮</b>。</li>
+  </ol>
+</div>
+
+<div class="card">
+  <h2><span class="num">5</span>常见问题</h2>
+  <table>
+    <tr><th>现象</th><th>原因与处理</th></tr>
+    <tr><td>一直转圈、加载慢</td><td>主模型 72.5 MB，首次加载需十几秒到一分钟，取决于网络；用 Chrome / Edge</td></tr>
+    <tr><td>线上白屏、控制台报 404</td><td>Build output directory 填错，必须填 <code>/</code>，保证 <code>index.html</code> 在发布目录第一层</td></tr>
+    <tr><td><code>start.bat</code> 打不开</td><td>没装 Python 或 8765 端口被占用；改跑 <code>python start_server.py</code> 看报错</td></tr>
+    <tr><td>手机能打开吗</td><td>能，需支持 WebGL 的现代手机浏览器；模型较大，建议 Wi-Fi 下打开</td></tr>
+    <tr><td>私有仓库会被看到吗</td><td>不会，仓库仍只有你可读；但网页本身公开，访客能从浏览器拿到网页用到的模型和脚本</td></tr>
+    <tr><td>想让网址也仅限自己看</td><td>免费版 Pages 无密码保护；可开 Cloudflare Access，或部署到内网</td></tr>
+    <tr><td>提示文件太大</td><td>72.5 MB 未超 GitHub 100 MB 单文件上限；以后超 100 MB 需用 Git LFS</td></tr>
+  </table>
+</div>
+
+<div class="card">
+  <h2><span class="num">6</span>页面里的功能速查</h2>
+  <table>
+    <tr><th>位置</th><th>能做什么</th></tr>
+    <tr><td>左侧「机位预设」</td><td>6 个固定视角一键飞行：建筑近景、鸟瞰主视角、全域规划、正射俯视、龙子湖全景、平安大道街景</td></tr>
+    <tr><td>左侧「图层控制」</td><td>单独开关建筑、道路、绿地、水域、树木、车辆、路灯、设施、远景城市等 12 类要素</td></tr>
+    <tr><td>右侧「光照时段」</td><td>午后晴空 / 金色黄昏 / 城市夜景切换；下方「路灯照明」开关控制 5,736 盏路灯</td></tr>
+    <tr><td>顶部工具栏</td><td>自动巡航、全屏、截图、大屏深色/明亮主题</td></tr>
+    <tr><td>鼠标</td><td>左键旋转、右键平移、滚轮缩放；点建筑看属性</td></tr>
+  </table>
+  <div class="note">如果这份流程和你发的视频号里的步骤有出入，把视频的标题、关键画面截图或口播文字发过来，按视频里的方式逐条对齐调整。</div>
+</div>
+
+<footer>郑州 · 04-JuBu 龙子湖数字孪生城市 · 网页版发布包</footer>
+</div>
+</body>
+</html>

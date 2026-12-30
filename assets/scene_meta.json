@@ -1,0 +1,403 @@
+{
+ "origin": {
+  "lon": 113.7991525,
+  "lat": 34.790018
+ },
+ "scale": "1 Blender unit = 1 meter; +X east, +Y north, +Z up",
+ "sun": {
+  "azimuth_deg": 228.0,
+  "elevation_deg": 31.0
+ },
+ "cameras": [
+  {
+   "name": "相机_01_鸟瞰主视角",
+   "loc": [
+    -1680.0,
+    -1520.0,
+    470.0
+   ],
+   "rot": [
+    1.259073,
+    -0.0,
+    -0.710271
+   ],
+   "lens": 30.0,
+   "type": "PERSP",
+   "ortho_scale": 6.0
+  },
+  {
+   "name": "相机_02_全域规划鸟瞰",
+   "loc": [
+    -1450.0,
+    -6100.0,
+    3000.0
+   ],
+   "rot": [
+    1.147988,
+    0.0,
+    -0.237703
+   ],
+   "lens": 42.0,
+   "type": "PERSP",
+   "ortho_scale": 6.0
+  },
+  {
+   "name": "相机_03_核心区低空近景",
+   "loc": [
+    -980.0,
+    1680.0,
+    520.0
+   ],
+   "rot": [
+    1.272957,
+    0.0,
+    -2.480549
+   ],
+   "lens": 30.0,
+   "type": "PERSP",
+   "ortho_scale": 6.0
+  },
+  {
+   "name": "相机_04_街景_平安大道",
+   "loc": [
+    548.0,
+    440.2,
+    1.78
+   ],
+   "rot": [
+    1.630259,
+    -0.0,
+    -1.47182
+   ],
+   "lens": 29.0,
+   "type": "PERSP",
+   "ortho_scale": 6.0
+  },
+  {
+   "name": "相机_05_街景_明理路",
+   "loc": [
+    484.6,
+    -70.0,
+    1.78
+   ],
+   "rot": [
+    1.603973,
+    0.0,
+    -0.009367
+   ],
+   "lens": 30.0,
+   "type": "PERSP",
+   "ortho_scale": 6.0
+  },
+  {
+   "name": "相机_06_核心区正射俯视",
+   "loc": [
+    0.0,
+    380.0,
+    4200.0
+   ],
+   "rot": [
+    0.0,
+    -0.0,
+    0.0
+   ],
+   "lens": 50.0,
+   "type": "ORTHO",
+   "ortho_scale": 3200.0
+  }
+ ],
+ "stats": {
+  "blend": "C:\\Users\\ZhiHeUE\\WorkBuddy\\2026-12-25-15-12-43\\zhengzhou_city_blender\\郑州_04JuBu_写实城市场景.blend",
+  "objects_total": 31469,
+  "mesh_objects": 31461,
+  "meshes": 1099,
+  "materials": 71,
+  "images": 37,
+  "lights": 1,
+  "cameras": 6,
+  "unique_vertices": 1506621,
+  "unique_polygons": 384713,
+  "buildings": 853,
+  "roads": 1467,
+  "greens": 389,
+  "pads": 377,
+  "trees": 23785,
+  "lamps": 5736,
+  "signals": 64,
+  "cars": 820,
+  "junctions": 110,
+  "crosswalk_approaches": 422,
+  "bridge_piers": 3629,
+  "elapsed_s": 10.2,
+  "cameras_list": [
+   "相机_01_鸟瞰主视角",
+   "相机_02_全域规划鸟瞰",
+   "相机_03_核心区低空近景",
+   "相机_04_街景_平安大道",
+   "相机_05_街景_明理路",
+   "相机_06_核心区正射俯视"
+  ],
+  "view_transform": "AgX",
+  "look": "AgX - Medium High Contrast",
+  "longzihu_restore": {
+   "lake_area_m2": 887163.5,
+   "lake_main_area_m2": 883813.5,
+   "pond_area_m2": 3350.0,
+   "island_area_m2": 1446600.2,
+   "islet_count": 4,
+   "islet_area_m2": 24740.0,
+   "shore_length_m": 13267.3,
+   "park_pieces": 44,
+   "park_area_m2": 520850.9,
+   "green_clips": 0,
+   "green_clip_overlap_m2": 0,
+   "loop_outer_offset_m": 6.0,
+   "loop_outer_length_m": 4790.7,
+   "loop_island_offset_m": -6.0,
+   "loop_island_length_m": 4740.2,
+   "loop_outer_segments": 21,
+   "loop_island_segments": 4,
+   "island_shore_belt_pieces": 2,
+   "island_shore_belt_area_m2": 85732.7,
+   "plants_total": 4651,
+   "plants_by_species": {
+    "Ornamental": 937,
+    "Ginkgo": 1100,
+    "Sophora": 549,
+    "Camphor": 786,
+    "Pine": 564,
+    "Platanus": 648,
+    "Shrub": 67
+   },
+   "old_water_area_m2": 1430593.2,
+   "old_strips_area_m2": 396487.4
+  },
+  "island_office_restore": {
+   "date": "2026-12-28",
+   "buildings_rebuilt": 87,
+   "faces": 54612,
+   "styles": {
+    "teal": 35,
+    "stone": 24,
+    "bronze": 4,
+    "podium": 10,
+    "cream": 14
+   },
+   "crowns": {
+    "step": 17,
+    "flat": 56,
+    "fin": 7,
+    "lantern": 7
+   },
+   "style_cn": {
+    "teal": "玻璃幕墙·蓝绿玻璃+银白竖鳍",
+    "bronze": "玻璃幕墙·深古铜镀膜+古铜竖挺",
+    "stone": "石材幕墙·浅米灰立柱+竖向条窗",
+    "cream": "石材立面·暖米色+冲孔窗",
+    "podium": "商业立面·大玻璃橱窗+白色檐口带"
+   }
+  },
+  "facilities": {
+   "seats": 538,
+   "trash_bins": 45,
+   "park_lamps": 367,
+   "signs": 236,
+   "pavilions": 13,
+   "fitness": 12,
+   "flower_beds": 39,
+   "tree_pits": 60,
+   "flower_boxes": 64,
+   "docks": 6,
+   "boats": 11,
+   "platforms": 5,
+   "reeds": 46,
+   "walk_bridges": 4,
+   "shore_stairs": 14,
+   "fountains": 5,
+   "bus_stops": 16,
+   "road_signs": 18,
+   "speed_bumps": 6,
+   "bike_racks": 7,
+   "screens": 4,
+   "sculptures": 2,
+   "toilets": 2,
+   "lamp_columns": 8,
+   "water_ring": 1
+  },
+  "facilities_total": 1529,
+  "tree_total": 27054
+ },
+ "data_stats": {
+  "buildings": 874,
+  "roads": 1467,
+  "greens": 430,
+  "pads": 377,
+  "trees_green": 12441,
+  "trees_street": 9400,
+  "trees_pad": 2000,
+  "lamps": 5736,
+  "cars": 820,
+  "car_types": {
+   "sedan": 313,
+   "hatch": 83,
+   "suv": 253,
+   "van": 64,
+   "bus": 40,
+   "taxi": 67
+  },
+  "building_categories": {
+   "低层配套": 36,
+   "商业公建": 73,
+   "高层商办": 54,
+   "校园建筑": 369,
+   "住宅公寓": 142,
+   "lowrise": 200
+  },
+  "building_facades": {
+   "campus_gray": 104,
+   "office_stone": 25,
+   "podium": 12,
+   "石材幕墙·浅米灰立柱+竖向条窗": 24,
+   "campus_white": 131,
+   "campus_red": 151,
+   "石材立面·暖米色+冲孔窗": 14,
+   "玻璃幕墙·蓝绿玻璃+银白竖鳍": 35,
+   "商业立面·大玻璃橱窗+白色檐口带": 10,
+   "玻璃幕墙·深古铜镀膜+古铜竖挺": 4,
+   "res_cream": 74,
+   "res_terracotta": 3,
+   "res_gray": 65,
+   "distant_teal": 59,
+   "distant_bronze": 30,
+   "distant_stone": 71,
+   "distant_cream": 40
+  },
+  "height_sources": {
+   "校园建筑默认规则": 357,
+   "门房默认规则": 1,
+   "未标注公建默认规则": 19,
+   "未标注小型公建默认规则": 25,
+   "公建默认规则": 3,
+   "住宅默认规则": 140,
+   "building:levels×3.2+0.8m": 14,
+   "height标签": 60,
+   "名称/体量推定（办公塔楼）": 1,
+   "未标注配套默认规则": 29,
+   "看台默认规则": 2,
+   "大型公建默认规则": 1,
+   "商业综合体默认规则": 1
+  },
+  "road_classes": {
+   "tertiary": 224,
+   "secondary": 171,
+   "trunk": 72,
+   "service": 166,
+   "motorway": 84,
+   "residential": 128,
+   "unclassified": 169,
+   "living_street": 53,
+   "footway": 78,
+   "tertiary_link": 9,
+   "primary": 24,
+   "secondary_link": 8,
+   "primary_link": 15,
+   "trunk_link": 98,
+   "pedestrian": 1,
+   "path": 72,
+   "busway": 2,
+   "motorway_link": 79,
+   "construction": 11,
+   "track": 3
+  },
+  "road_total_length_m": 919859.5,
+  "green_classes": {
+   "park": 294,
+   "forest": 2,
+   "grass": 81,
+   "wood": 4,
+   "garden": 3,
+   "scrub": 5
+  },
+  "green_area_m2": 22362979.7,
+  "tree_species": {},
+  "tree_total": 27060,
+  "pad_area_by_class": {
+   "commercial": 409907.1,
+   "lowrise": 58306.0,
+   "residential": 569819.3,
+   "campus": 2709811.5,
+   "tower": 194186.8
+  },
+  "water_features": 2,
+  "junctions": 110,
+  "crosswalks": 422,
+  "signals": 64,
+  "road_cut_intervals": 3127,
+  "water_area_m2": 887163.5,
+  "longzihu_restore": {
+   "lake_area_m2": 887163.5,
+   "lake_main_area_m2": 883813.5,
+   "pond_area_m2": 3350.0,
+   "island_area_m2": 1446600.2,
+   "islet_count": 4,
+   "islet_area_m2": 24740.0,
+   "shore_length_m": 13267.3,
+   "park_pieces": 44,
+   "park_area_m2": 520850.9,
+   "green_clips": 0,
+   "green_clip_overlap_m2": 0,
+   "loop_outer_offset_m": 6.0,
+   "loop_outer_length_m": 4790.7,
+   "loop_island_offset_m": -6.0,
+   "loop_island_length_m": 4740.2,
+   "loop_outer_segments": 21,
+   "loop_island_segments": 4,
+   "island_shore_belt_pieces": 2,
+   "island_shore_belt_area_m2": 85732.7,
+   "plants_total": 4651,
+   "plants_by_species": {
+    "Ornamental": 937,
+    "Ginkgo": 1100,
+    "Sophora": 549,
+    "Camphor": 786,
+    "Pine": 564,
+    "Platanus": 648,
+    "Shrub": 67
+   },
+   "old_water_area_m2": 1430593.2,
+   "old_strips_area_m2": 396487.4
+  },
+  "facilities": {
+   "亭廊": 13,
+   "亲水平台": 5,
+   "健身器材": 12,
+   "公交站": 16,
+   "公厕": 2,
+   "减速带": 6,
+   "单车停放点": 7,
+   "垃圾桶": 45,
+   "公园座椅": 538,
+   "导览指示牌": 236,
+   "公园景观灯": 367,
+   "智慧屏": 4,
+   "游船": 11,
+   "树池": 60,
+   "游船码头": 6,
+   "花坛": 39,
+   "花箱": 64,
+   "路名牌": 18,
+   "景观雕塑": 2,
+   "中心景观灯柱": 8,
+   "中心水景环": 1
+  },
+  "facilities_total": 1460,
+  "outer_city": {
+   "buildings": 6837,
+   "lamps": 9000,
+   "patches": 170,
+   "ridge_layers": 2
+  }
+ },
+ "glb_mb": 72.53,
+ "tree_total": 27060
+}
