@@ -23,13 +23,13 @@ const $ = (id) => document.getElementById(id);
 const fmt = (n) => Number(n).toLocaleString('zh-CN');
 
 const PRESETS = [
-  { key: 'ref_close',     name: '建筑写实近景',   icon: '✦', desc: '参考图同角度 · 湖心岛幕墙塔楼群', loc: [-330, 20, 330], target: [40, 440, 55], fov: 38 },
-  { key: 'hero',          name: '鸟瞰主视角',     icon: '◈', desc: '核心高塔簇 · 中距鸟瞰', loc: [-1680, -1520, 470], target: [-820, -520, 45],  fov: 43 },
-  { key: 'overview',      name: '全域规划鸟瞰',   icon: '▣', desc: '4.2×4.3 km 总览',       loc: [-1450, -6100, 3000], target: [120, 380, 0],    fov: 42 },
-  { key: 'cbd',           name: '龙子湖全景 · 湖心岛', icon: '▤', desc: '西北高空俯瞰龙子湖环湖与湖心岛', loc: [-980, 1680, 520], target: [0, 420, 30], fov: 44 },
-  { key: 'street_pingan', name: '街景 · 平安大道', icon: '⌖', desc: '1.78 m 人视向东',     loc: [548, 440.2, 1.78],  target: [1120, 497, 36],  fov: 29 },
-  { key: 'street_mingli', name: '街景 · 明理路',   icon: '⌖', desc: '1.78 m 人视向北',     loc: [484.6, -70, 1.78],  target: [492, 720, 28],   fov: 30 },
-  { key: 'topdown',       name: '龙子湖正射俯视', icon: '⊞', desc: '正交 3200 m 幅面 · 龙子湖居中', loc: [0, 380, 4200],  target: [0, 380, 0],  ortho: true },
+  { key: 'ref_close',     name: '建筑写实近景',   icon: '✦', desc: '湖心岛中心广场 · 幕墙塔楼群', loc: [-460, 140, 340], target: [30, 470, 55], fov: 38 },
+  { key: 'hero',          name: '鸟瞰主视角',     icon: '◈', desc: '西南高空 · 湖面前景与核心塔楼', loc: [-1150, -1050, 580], target: [30, 450, 40], fov: 43 },
+  { key: 'overview',      name: '全域规划鸟瞰',   icon: '▣', desc: '南向高空 · 环湖与路网总览', loc: [0, -3300, 3200], target: [30, 450, 0], fov: 42 },
+  { key: 'cbd',           name: '龙子湖全景 · 湖心岛', icon: '▤', desc: '西北高空俯瞰 · 中心广场与环湖', loc: [-780, 1420, 480], target: [20, 460, 40], fov: 42 },
+  { key: 'street_pingan', name: '街景 · 平安大道', icon: '⌖', desc: '1.78 m 人视向西 · 林荫大道与塔楼', loc: [680, 448, 1.78], target: [260, 445, 20], fov: 34 },
+  { key: 'street_mingli', name: '街景 · 明理路',   icon: '⌖', desc: '1.78 m 人视向北 · 双塔夹道', loc: [484.6, -110, 1.78], target: [492, 720, 55], fov: 37 },
+  { key: 'topdown',       name: '龙子湖正射俯视', icon: '⊞', desc: '正交 3200 m 幅面 · 龙子湖居中', loc: [0, 380, 4200], target: [0, 380, 0], ortho: true },
 ];
 
 const DEFAULT_PRESET = PRESETS.find(p => p.key === 'ref_close') || PRESETS[0];
@@ -254,7 +254,7 @@ function init() {
   //   → Schlick 菲涅尔（F0≈0.02）混合天空/城市反射 → 多向风浪 + 阵风调制的波面法线
   //   → 太阳窄高光核 + 宽波光带（随细碎涟漪闪烁）→ 岸线浅滩亮带与细浪花
   //   → 夜景：湖面倒映城市灯火（近水平反射方向的暖色碎片）与月光波光
-  const depthTex = new THREE.TextureLoader().load('./assets/water_depth.png?v=20261230d');
+  const depthTex = new THREE.TextureLoader().load('./assets/water_depth.png?v=20261230e');
   depthTex.colorSpace = THREE.NoColorSpace;
   depthTex.wrapS = depthTex.wrapT = THREE.ClampToEdgeWrapping;
   depthTex.minFilter = depthTex.magFilter = THREE.LinearFilter;
@@ -766,7 +766,7 @@ function enhanceMaterials(rootObj) {
 // 在加载时把"卡通感"最强的三处——树木、纯色材质（花带/中心铺装/绿道）、
 // 地面与立面材质——替换为写实几何、写实 PBR 贴图与法线，并升级远景城市贴图。
 // ============================================================================
-const REALM = { ready: false, trees: 0, cards: 0, tex: 0, mats: 0, version: '20261230d' };
+const REALM = { ready: false, trees: 0, cards: 0, tex: 0, mats: 0, version: '20261230e' };
 
 const REAL_GROUND = {
   '地表_城市基底':     { tex: 'g_base',    rough: 0.96 },
@@ -2901,7 +2901,7 @@ function buildRidgeMesh(radius, baseH, ampH, seed) {
 async function initFarCity() {
   let fc;
   try {
-    const res = await fetch('./assets/far_city.json?v=20261230d');
+    const res = await fetch('./assets/far_city.json?v=20261230e');
     fc = await res.json();
   } catch (e) { console.warn('far_city.json 读取失败', e); return; }
   const group = new THREE.Group();
@@ -3048,7 +3048,7 @@ function applyFarCityTime(key) {
 // ------------------------------ 加载模型 ----------------------------------
 async function loadMetaAndModel() {
   try {
-    const r = await fetch('./assets/scene_meta.json?v=20261230d');
+    const r = await fetch('./assets/scene_meta.json?v=20261230e');
     sceneMeta = await r.json();
     updateKPI(sceneMeta.data_stats || {});
     updateChart(sceneMeta.data_stats || {});
@@ -3060,7 +3060,7 @@ async function loadMetaAndModel() {
 
   const loader = new GLTFLoader();
   loader.load(
-    './assets/zhengzhou_04jubu.glb?v=20261230d',
+    './assets/zhengzhou_04jubu.glb?v=20261230e',
     (gltf) => {
       $('load-stage').textContent = '正在构建图层与建筑索引…';
       $('load-bar').style.width = '88%';
@@ -3360,7 +3360,8 @@ function bindUI() {
     else document.exitFullscreen?.();
   };
   $('btn-shot').onclick = () => {
-    if (ULTRA.on && ULTRA.ready && ULTRA.composer) ULTRA.composer.render();
+    if (ULTRA.ready && ULTRA.renderPass && ULTRA.renderPass.camera !== activeCam) ULTRA.renderPass.camera = activeCam;
+  if (ULTRA.on && ULTRA.ready && ULTRA.composer) ULTRA.composer.render();
     else renderer.render(scene, activeCam);
     const a = document.createElement('a');
     a.href = renderer.domElement.toDataURL('image/png');
@@ -3597,7 +3598,7 @@ const _ZAXIS = new THREE.Vector3(0, 0, 1);
 
 async function initTraffic() {
   try {
-    const res = await fetch('./assets/traffic.json?v=20261230d');
+    const res = await fetch('./assets/traffic.json?v=20261230e');
     const tj = await res.json();
     setupTraffic(tj);
   } catch (e) {
@@ -3803,6 +3804,7 @@ function animate() {
   updateLampLights(_now, false);
   controls.update();
   renderer.info.reset();
+  if (ULTRA.ready && ULTRA.renderPass && ULTRA.renderPass.camera !== activeCam) ULTRA.renderPass.camera = activeCam;
   if (ULTRA.on && ULTRA.ready && ULTRA.composer) ULTRA.composer.render();
   else renderer.render(scene, activeCam);
   _frameDrawCalls = renderer.info.render.calls;
