@@ -254,7 +254,7 @@ function init() {
   //   → Schlick 菲涅尔（F0≈0.02）混合天空/城市反射 → 多向风浪 + 阵风调制的波面法线
   //   → 太阳窄高光核 + 宽波光带（随细碎涟漪闪烁）→ 岸线浅滩亮带与细浪花
   //   → 夜景：湖面倒映城市灯火（近水平反射方向的暖色碎片）与月光波光
-  const depthTex = new THREE.TextureLoader().load('./assets/water_depth.png?v=20261230c');
+  const depthTex = new THREE.TextureLoader().load('./assets/water_depth.png?v=20261230d');
   depthTex.colorSpace = THREE.NoColorSpace;
   depthTex.wrapS = depthTex.wrapT = THREE.ClampToEdgeWrapping;
   depthTex.minFilter = depthTex.magFilter = THREE.LinearFilter;
@@ -766,7 +766,7 @@ function enhanceMaterials(rootObj) {
 // 在加载时把"卡通感"最强的三处——树木、纯色材质（花带/中心铺装/绿道）、
 // 地面与立面材质——替换为写实几何、写实 PBR 贴图与法线，并升级远景城市贴图。
 // ============================================================================
-const REALM = { ready: false, trees: 0, cards: 0, tex: 0, mats: 0, version: '20261230c' };
+const REALM = { ready: false, trees: 0, cards: 0, tex: 0, mats: 0, version: '20261230d' };
 
 const REAL_GROUND = {
   '地表_城市基底':     { tex: 'g_base',    rough: 0.96 },
@@ -1426,7 +1426,7 @@ function upgradeRealModel() {
 // 人行道设施（绿篱 / 垃圾桶 / 座椅 / 路名牌 / 限速与停车标识）。全部实例化或合并四边形，开销可控。
 const CITYD = {
   ready: false, group: null, tex: {}, mats: {},
-  stats: { spans: 0, balconies: 0, ac: 0, cornices: 0, shops: 0, signBoards: 0, manholes: 0, drains: 0, bays: 0, parked: 0, bins: 0, benches: 0, hedges: 0, poles: 0 },
+  stats: { spans: 0, balconies: 0, ac: 0, cornices: 0, shops: 0, signBoards: 0, manholes: 0, drains: 0, bays: 0, parked: 0, bins: 0, benches: 0, hedges: 0, poles: 0, removed: 0 },
 };
 const CD_ZAX = new THREE.Vector3(0, 0, 1);
 const CD_FONT = '"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif';
@@ -2377,6 +2377,39 @@ function cdSyncEmissive(key) {
 }
 CITYD.setTime = function (key) { cdSyncEmissive(key); if (CITYD._parkedGroup) cdSyncEmissive(key); };
 
+// 去除原模型中位置错误、明显多余的模型：跨湖步行桥（7O_跨湖步行桥）的 4 个实例全部落在湖心岛内陆
+// （横在道路与绿地上、并非跨湖），看起来像漂浮的浅蓝长条 → 移除。只有当它的全部实例都位于岛心 430 m 内才删，
+// 避免误删真正架在湖面上的桥。
+function cdCleanRedundant() {
+  const CENX = 34, CENY = 570, INNER = 430, rm = [];
+  root.updateMatrixWorld(true);
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    if (!/^7O_跨湖步行桥/.test(o.name || '')) return;
+    if (!o.isInstancedMesh) { rm.push(o); return; }
+    const a = o.instanceMatrix.array, mw = o.matrixWorld.elements;
+    let allInner = true;
+    for (let k = 0; k < o.count; k++) {
+      const e = k * 16, x = a[e + 12], y = a[e + 13], z = a[e + 14];
+      const wx = mw[0] * x + mw[4] * y + mw[8] * z + mw[12];
+      const wy = mw[1] * x + mw[5] * y + mw[9] * z + mw[13];
+      if (Math.hypot(wx - CENX, wy - CENY) > INNER) { allInner = false; break; }
+    }
+    if (allInner) rm.push(o);
+  });
+  rm.forEach((o) => {
+    if (o.parent) o.parent.remove(o);
+    try {
+      for (const k in layerObjects) {
+        const arr = layerObjects[k];
+        if (Array.isArray(arr)) { const i = arr.indexOf(o); if (i >= 0) arr.splice(i, 1); }
+      }
+    } catch (e) {}
+  });
+  CITYD.stats.removed = rm.reduce((s, o) => s + (o.isInstancedMesh ? o.count : 1), 0);
+  if (rm.length) console.info(`[街景细节] 去除多余模型：跨湖步行桥（实例全在岛内陆地）${CITYD.stats.removed} 个`);
+}
+
 function buildCityDetail() {
   try {
     CITYD.group = new THREE.Group(); CITYD.group.name = '城市街景细节层'; CITYD.group.userData._layer = 'facilities';
@@ -2386,6 +2419,7 @@ function buildCityDetail() {
     const bSpans = cdExtractFacades();
     cdBuildBuildingDetails(bSpans);
     root.add(CITYD.group);
+    cdCleanRedundant();
     // 图层联动：建筑细节随「建筑单体」显隐，街道家具随后两者
     layerObjects.buildings.push(CITYD.group);
     layerObjects.facilities.push(CITYD.group);
@@ -2867,7 +2901,7 @@ function buildRidgeMesh(radius, baseH, ampH, seed) {
 async function initFarCity() {
   let fc;
   try {
-    const res = await fetch('./assets/far_city.json?v=20261230c');
+    const res = await fetch('./assets/far_city.json?v=20261230d');
     fc = await res.json();
   } catch (e) { console.warn('far_city.json 读取失败', e); return; }
   const group = new THREE.Group();
@@ -3014,7 +3048,7 @@ function applyFarCityTime(key) {
 // ------------------------------ 加载模型 ----------------------------------
 async function loadMetaAndModel() {
   try {
-    const r = await fetch('./assets/scene_meta.json?v=20261230c');
+    const r = await fetch('./assets/scene_meta.json?v=20261230d');
     sceneMeta = await r.json();
     updateKPI(sceneMeta.data_stats || {});
     updateChart(sceneMeta.data_stats || {});
@@ -3026,7 +3060,7 @@ async function loadMetaAndModel() {
 
   const loader = new GLTFLoader();
   loader.load(
-    './assets/zhengzhou_04jubu.glb?v=20261230c',
+    './assets/zhengzhou_04jubu.glb?v=20261230d',
     (gltf) => {
       $('load-stage').textContent = '正在构建图层与建筑索引…';
       $('load-bar').style.width = '88%';
@@ -3563,7 +3597,7 @@ const _ZAXIS = new THREE.Vector3(0, 0, 1);
 
 async function initTraffic() {
   try {
-    const res = await fetch('./assets/traffic.json?v=20261230c');
+    const res = await fetch('./assets/traffic.json?v=20261230d');
     const tj = await res.json();
     setupTraffic(tj);
   } catch (e) {
