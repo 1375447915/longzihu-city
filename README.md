@@ -45,7 +45,7 @@ assets/
   scene_meta.json      坐标原点、投影与统计元数据
 docs/                  效果预览截图
 start.bat / start_server.py  本地一键启动服务
-upload_github.bat      一键创建私有仓库并上传本目录到 GitHub
+upload_github.bat      一键创建仓库并上传本目录到 GitHub
 技术说明.md            完整技术参数、场景构成与渲染实现
 使用指南.md / 使用指南.html  从 GitHub 到在线访问的操作步骤（文字版 / 图文版）
 ```
