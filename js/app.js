@@ -254,7 +254,7 @@ function init() {
   //   → Schlick 菲涅尔（F0≈0.02）混合天空/城市反射 → 多向风浪 + 阵风调制的波面法线
   //   → 太阳窄高光核 + 宽波光带（随细碎涟漪闪烁）→ 岸线浅滩亮带与细浪花
   //   → 夜景：湖面倒映城市灯火（近水平反射方向的暖色碎片）与月光波光
-  const depthTex = new THREE.TextureLoader().load('./assets/water_depth.png?v=20261230a');
+  const depthTex = new THREE.TextureLoader().load('./assets/water_depth.png?v=20261230b');
   depthTex.colorSpace = THREE.NoColorSpace;
   depthTex.wrapS = depthTex.wrapT = THREE.ClampToEdgeWrapping;
   depthTex.minFilter = depthTex.magFilter = THREE.LinearFilter;
@@ -760,6 +760,665 @@ function enhanceMaterials(rootObj) {
   });
 }
 
+// ============================================================================
+// 写实模型升级（REAL MODULE，2026-12-30）：不改 GLB 结构与建筑/道路/设施数据，
+// 在加载时把"卡通感"最强的三处——树木、纯色材质（花带/中心铺装/绿道）、
+// 地面与立面材质——替换为写实几何、写实 PBR 贴图与法线，并升级远景城市贴图。
+// ============================================================================
+const REALM = { ready: false, trees: 0, cards: 0, tex: 0, mats: 0, version: '20261230b' };
+
+const REAL_GROUND = {
+  '地表_城市基底':     { tex: 'g_base',    rough: 0.96 },
+  '绿地_公园草坪':     { tex: 'g_lawn',    rough: 0.93, nrm: 0.40 },
+  '绿地_游园花草地':   { tex: 'g_meadow',  rough: 0.94, nrm: 0.42 },
+  '绿地_林地野草':     { tex: 'g_forest',  rough: 0.95, nrm: 0.48 },
+  '绿地_灌丛地被':     { tex: 'g_shrub',   rough: 0.95, nrm: 0.52 },
+  '绿地_城市草地':     { tex: 'g_urban',   rough: 0.94, nrm: 0.40 },
+  '铺装_人行道':       { tex: 'p_sidewalk', rough: 0.86, nrm: 0.34 },
+  '铺装_步行道':       { tex: 'p_walk',    rough: 0.86, nrm: 0.34 },
+  '铺装_住区庭院':     { tex: 'p_res',     rough: 0.84, nrm: 0.30 },
+  '铺装_商业办公广场': { tex: 'p_office',  rough: 0.76, nrm: 0.30 },
+  '铺装_校园广场':     { tex: 'p_campus',  rough: 0.84, nrm: 0.30 },
+  '铺装_配套硬地':     { tex: 'p_aux',     rough: 0.86, nrm: 0.30 },
+  '屋面_深色沥青卷材': { tex: 'r_gravel',  rough: 0.92 },
+  '屋面_混凝土防水层': { tex: 'r_concrete', rough: 0.90 },
+  '屋面_裙房露台铺装': { tex: 'r_terrace', rough: 0.86 },
+  '屋面_陶土瓦':       { tex: 'r_tile',    rough: 0.82 },
+};
+
+const REAL_FACADE = {
+  '立面_幕墙_深灰青玻璃+银灰竖鳍':   ['cw_teal', 1.0],
+  '立面_幕墙_深古铜镀膜玻璃':       ['cw_bronze', 0.95],
+  '立面_幕墙_暖灰石材立柱+竖向条窗': ['cw_stone', 0.85],
+  '立面_幕墙_暖米灰石材+深框窗':     ['cw_cream', 0.80],
+  '立面_幕墙_红棕陶板+商业橱窗':     ['cw_podium', 0.85],
+  '立面_校园_红砖白线':             ['facade_campus_red', 0.72],
+  '立面_校园_现代灰':               ['facade_campus_gray', 0.72],
+  '立面_校园_白色石材':             ['facade_campus_white', 0.72],
+  '立面_住宅_暖米色':               ['facade_res_cream', 0.66],
+  '立面_住宅_陶土红':               ['facade_res_terracotta', 0.66],
+  '立面_住宅_现代灰':               ['facade_res_gray', 0.66],
+  '立面_石材办公_米灰':             ['facade_office_stone', 0.78],
+  '立面_商业裙房_橱窗招牌':         ['facade_podium', 0.72],
+};
+
+// 各树种的树冠 / 树干参数（与 GLB 中原始包围盒一致的局部坐标，Z 向上，单位 m）
+const TREE_SPECS = {
+  platanus: { cb: 5.10, ct: 10.84, R: 4.10, tTop: 7.5, tR: 0.27, cards: 46, cs: [2.05, 3.05], shape: 'broad',  seed: 1101 },
+  sophora:  { cb: 3.60, ct: 8.07,  R: 3.10, tTop: 5.5, tR: 0.23, cards: 42, cs: [1.70, 2.45], shape: 'broad',  seed: 2202 },
+  ginkgo:   { cb: 2.95, ct: 10.38, R: 1.55, tTop: 7.8, tR: 0.17, cards: 42, cs: [1.30, 1.90], shape: 'column', seed: 3303 },
+  pine:     { cb: 2.00, ct: 9.25,  R: 1.95, tTop: 8.6, tR: 0.20, cards: 54, cs: [1.45, 2.15], shape: 'conifer',seed: 4404 },
+  camphor:  { cb: 5.85, ct: 12.71, R: 5.15, tTop: 8.4, tR: 0.36, cards: 56, cs: [2.45, 3.45], shape: 'broad',  seed: 5505 },
+  cherry:   { cb: 2.45, ct: 5.88,  R: 2.35, tTop: 3.9, tR: 0.14, cards: 34, cs: [1.35, 1.95], shape: 'broad',  seed: 6606 },
+  shrub:    { cb: 0.10, ct: 2.03,  R: 1.42, tTop: 0.0, tR: 0.00, cards: 20, cs: [0.90, 1.40], shape: 'shrub',  seed: 7707 },
+};
+
+const LEAF_PAL = {
+  platanus: { dark: [40, 62, 30],  base: [80, 108, 54],  light: [122, 146, 80], twig: [86, 70, 50] },
+  sophora:  { dark: [38, 60, 30],  base: [74, 102, 52],  light: [114, 138, 74], twig: [82, 68, 48] },
+  ginkgo:   { dark: [72, 82, 32],  base: [126, 132, 54], light: [172, 166, 76], twig: [90, 74, 48] },
+  pine:     { dark: [24, 44, 36],  base: [46, 74, 60],   light: [92, 116, 94],  twig: [74, 58, 42] },
+  camphor:  { dark: [36, 56, 30],  base: [66, 94, 48],   light: [108, 130, 70], twig: [78, 64, 46] },
+  cherry:   { dark: [56, 68, 38],  base: [94, 112, 62],  light: [140, 150, 86], twig: [82, 66, 48] },
+  shrub:    { dark: [32, 52, 30],  base: [62, 88, 46],   light: [100, 120, 64], twig: [72, 60, 44] },
+};
+
+// 写实叶片簇贴图（512²，RGBA）：每张是一段带叶小枝，贴到随机朝向的叶簇面片上
+function makeLeafClusterTex(kind) {
+  const P = LEAF_PAL[kind] || LEAF_PAL.platanus;
+  const t = makeCanvasTex(512, (ctx, s) => {
+    const rnd = mulberry32u(7919 + kind.length * 977 + kind.charCodeAt(0) * 31 + kind.charCodeAt(1) * 7);
+    ctx.clearRect(0, 0, s, s);
+    ctx.lineCap = 'round';
+    const cx = s * 0.5, cy = s * 0.56;
+    const C = (c, a) => `rgba(${Math.round(c[0])},${Math.round(c[1])},${Math.round(c[2])},${a})`;
+    const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const leaf = (x, y, len, wid, ang, col, a) => {
+      ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+      ctx.fillStyle = C(col, a);
+      ctx.beginPath(); ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(len * 0.36, -wid, len, 0);
+      ctx.quadraticCurveTo(len * 0.36, wid, 0, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = C(mixc(col, [230, 240, 200], 0.30), a * 0.30);
+      ctx.lineWidth = Math.max(0.7, len * 0.030);
+      ctx.beginPath(); ctx.moveTo(len * 0.06, 0); ctx.lineTo(len * 0.94, 0); ctx.stroke();
+      ctx.restore();
+    };
+    const twigLine = (pts, w) => {
+      ctx.strokeStyle = C(P.twig, 0.88);
+      ctx.lineWidth = w;
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+      ctx.stroke();
+    };
+    const growTwig = (x0, y0, a0, len, segs, wob) => {
+      const pts = [[x0, y0]];
+      let x = x0, y = y0, a = a0;
+      for (let i = 0; i < segs; i++) {
+        a += (rnd() - 0.5) * wob;
+        x += Math.cos(a) * len / segs; y += Math.sin(a) * len / segs;
+        pts.push([x, y]);
+      }
+      return { pts, a };
+    };
+
+    if (kind === 'pine') {
+      // 雪松：羽状针叶小枝（深蓝绿），先画木质小枝，再叠密集短针
+      const NT = 7;
+      for (let t = 0; t < NT; t++) {
+        const a0 = -Math.PI / 2 + (t / (NT - 1) - 0.5) * 2.5 + (rnd() - 0.5) * 0.3;
+        const g = growTwig(cx, cy, a0, 175 + rnd() * 55, 5, 0.26);
+        twigLine(g.pts, 3.0);
+        // 针叶：沿小枝两侧密排
+        for (let i = 1; i < g.pts.length; i++) {
+          const [px, py] = g.pts[i], [qx, qy] = g.pts[i - 1];
+          const ta = Math.atan2(py - qy, px - qx);
+          for (let k = 0; k < 7; k++) {
+            const f = k / 7;
+            const bx = qx + (px - qx) * f, by = qy + (py - qy) * f;
+            for (const sd of [-1, 1]) {
+              const na = ta + sd * (0.62 + rnd() * 0.45);
+              const nl = 17 + rnd() * 15;
+              const col = sd > 0 ? mixc(P.base, P.light, rnd() * 0.75) : mixc(P.dark, P.base, rnd() * 0.9);
+              ctx.strokeStyle = C(col, 0.92);
+              ctx.lineWidth = 2.5 + rnd() * 1.4;
+              ctx.beginPath(); ctx.moveTo(bx, by);
+              ctx.lineTo(bx + Math.cos(na) * nl, by + Math.sin(na) * nl);
+              ctx.stroke();
+            }
+          }
+        }
+        // 枝梢小簇
+        const [ex, ey] = g.pts[g.pts.length - 1];
+        for (let k = 0; k < 14; k++) {
+          const na = rnd() * 6.2832, nl = 13 + rnd() * 16;
+          ctx.strokeStyle = C(mixc(P.base, P.light, rnd()), 0.92);
+          ctx.lineWidth = 2.4 + rnd() * 1.2;
+          ctx.beginPath(); ctx.moveTo(ex + (rnd() - 0.5) * 22, ey + (rnd() - 0.5) * 22);
+          ctx.lineTo(ex + (rnd() - 0.5) * 22 + Math.cos(na) * nl, ey + (rnd() - 0.5) * 22 + Math.sin(na) * nl);
+          ctx.stroke();
+        }
+      }
+      return;
+    }
+
+    if (kind === 'ginkgo') {
+      // 银杏：短枝 + 扇形叶（先端浅裂）
+      const fan = (x, y, len, ang, col, a) => {
+        ctx.save(); ctx.translate(x, y); ctx.rotate(ang);
+        ctx.fillStyle = C(col, a);
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        ctx.arc(0, 0, len, -0.62, -0.04); ctx.lineTo(0, 0);
+        ctx.arc(0, 0, len * 0.96, 0.04, 0.62); ctx.closePath(); ctx.fill();
+        ctx.strokeStyle = C(mixc(col, [240, 240, 190], 0.28), a * 0.35);
+        ctx.lineWidth = Math.max(0.7, len * 0.03);
+        for (const da of [-0.36, -0.12, 0.12, 0.36]) {
+          ctx.beginPath(); ctx.moveTo(0, 0);
+          ctx.lineTo(Math.cos(da) * len * 0.92, Math.sin(da) * len * 0.92); ctx.stroke();
+        }
+        ctx.strokeStyle = C(P.twig, a * 0.9); ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(-len * 0.22, len * 0.08); ctx.stroke();
+        ctx.restore();
+      };
+      const NT = 9;
+      for (let t = 0; t < NT; t++) {
+        const a0 = -Math.PI / 2 + (t / (NT - 1) - 0.5) * 2.7 + (rnd() - 0.5) * 0.35;
+        const g = growTwig(cx + (rnd() - 0.5) * 30, cy + (rnd() - 0.5) * 26, a0, 100 + rnd() * 70, 4, 0.30);
+        twigLine(g.pts, 3.4);
+        for (let i = 1; i < g.pts.length; i++) {
+          const [px, py] = g.pts[i], [qx, qy] = g.pts[i - 1];
+          const ta = Math.atan2(py - qy, px - qx);
+          for (let k = 0; k < 2; k++) {
+            const f = 0.2 + k * 0.5 + rnd() * 0.3;
+            const bx = qx + (px - qx) * f, by = qy + (py - qy) * f;
+            for (const sd of [-1, 1]) {
+              const la = ta + sd * (0.55 + rnd() * 0.6);
+              const ll = 40 + rnd() * 26;
+              const back = rnd() < 0.4;
+              const col = back ? mixc(P.dark, P.base, rnd() * 0.6) : mixc(P.base, P.light, rnd() * rnd());
+              fan(bx, by, ll, la, col, 0.93);
+            }
+          }
+        }
+      }
+      return;
+    }
+
+    // 阔叶类（悬铃木 / 国槐 / 香樟 / 樱花 / 灌木）
+    const specs = {
+      platanus: { nt: 7, tlen: [150, 215], llen: [50, 74], lwid: 0.36, per: 3 },
+      sophora:  { nt: 7, tlen: [140, 200], llen: [38, 56], lwid: 0.34, per: 3 },
+      camphor:  { nt: 7, tlen: [145, 205], llen: [42, 62], lwid: 0.34, per: 3 },
+      cherry:   { nt: 6, tlen: [130, 185], llen: [34, 52], lwid: 0.38, per: 3 },
+      shrub:    { nt: 8, tlen: [95, 150],  llen: [26, 40], lwid: 0.40, per: 3 },
+    }[kind] || { nt: 7, tlen: [140, 200], llen: [44, 68], lwid: 0.34, per: 3 };
+    // 先画一层较暗的后层叶（增加体积感）
+    for (let t = 0; t < specs.nt; t++) {
+      const a0 = -Math.PI / 2 + (t / (specs.nt - 1) - 0.5) * (kind === 'shrub' ? 3.5 : 2.35) + (rnd() - 0.5) * 0.38;
+      const g = growTwig(cx + (rnd() - 0.5) * 26, cy + (rnd() - 0.5) * 20, a0, specs.tlen[0] + rnd() * (specs.tlen[1] - specs.tlen[0]), 5, 0.32);
+      twigLine(g.pts, kind === 'shrub' ? 3.0 : 3.8);
+      for (let i = 1; i < g.pts.length; i++) {
+        const [px, py] = g.pts[i], [qx, qy] = g.pts[i - 1];
+        const ta = Math.atan2(py - qy, px - qx);
+        for (let k = 0; k < specs.per; k++) {
+          const f = (k + 0.35 + rnd() * 0.4) / specs.per;
+          const bx = qx + (px - qx) * f, by = qy + (py - qy) * f;
+          for (const sd of [-1, 1]) {
+            const la = ta + sd * (0.50 + rnd() * 0.72);
+            const ll = specs.llen[0] + rnd() * (specs.llen[1] - specs.llen[0]);
+            const lw = ll * specs.lwid * (0.82 + rnd() * 0.45);
+            const back = rnd() < 0.42;
+            const col = back ? mixc(P.dark, P.base, rnd() * 0.55) : mixc(P.base, P.light, rnd() * rnd());
+            leaf(bx, by, ll, lw, la, col, back ? 0.90 : 0.94);
+          }
+        }
+      }
+    }
+    // 樱花：点缀粉白花簇
+    if (kind === 'cherry') {
+      for (let c = 0; c < 13; c++) {
+        const ca = rnd() * 6.2832, cr = 50 + rnd() * 150;
+        const fx = cx + Math.cos(ca) * cr, fy = cy + Math.sin(ca) * cr * 0.85;
+        const nf = 4 + (rnd() * 4 | 0);
+        for (let f = 0; f < nf; f++) {
+          const px = fx + (rnd() - 0.5) * 44, py = fy + (rnd() - 0.5) * 44;
+          const pr = 5.5 + rnd() * 3.5;
+          const pink = rnd() < 0.45 ? [246, 226, 232] : [236, 196, 206];
+          for (let pt = 0; pt < 5; pt++) {
+            const pa = pt / 5 * 6.2832 + rnd() * 0.3;
+            ctx.fillStyle = C(mixc(pink, [255, 250, 252], rnd() * 0.35), 0.95);
+            ctx.beginPath();
+            ctx.arc(px + Math.cos(pa) * pr * 0.72, py + Math.sin(pa) * pr * 0.72, pr * 0.62, 0, 6.2832);
+            ctx.fill();
+          }
+          ctx.fillStyle = 'rgba(226,196,128,0.95)';
+          ctx.beginPath(); ctx.arc(px, py, pr * 0.30, 0, 6.2832); ctx.fill();
+        }
+      }
+    }
+  }, true);
+  t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping;
+  return t;
+}
+
+// 单根枝干：由 p0 到 p1 的锥形圆柱（开口），UV 沿高度拉伸
+function _limbGeo(p0, p1, r0, r1, radial) {
+  const d = new THREE.Vector3().subVectors(p1, p0);
+  const len = d.length();
+  if (len < 1e-4) return null;
+  const g = new THREE.CylinderGeometry(r1, r0, len, radial, 1, true);
+  g.translate(0, len / 2, 0);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+  g.applyQuaternion(q);
+  g.translate(p0.x, p0.y, p0.z);
+  return g;
+}
+
+function pushLimb(arr, g) { if (g) arr.push(g); }
+
+function buildTreeTrunkGeo(kind) {
+  const S = TREE_SPECS[kind];
+  const rnd = mulberry32u(S.seed * 3 + 11);
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  const parts = [];
+  const r = S.tR;
+  // 根颈（略外扩）
+  const root = _limbGeo(V3(0, 0, 0), V3(0, 0, Math.min(0.85, S.tTop * 0.2)), r * 1.45, r * 1.08, 8);
+  if (root) parts.push(root);
+  // 主干两段（轻微倾斜，避免笔直圆柱）
+  const leanX = (rnd() - 0.5) * 0.22, leanY = (rnd() - 0.5) * 0.22;
+  const mid = V3(leanX * 0.4, leanY * 0.4, S.tTop * 0.55);
+  const top = V3(leanX, leanY, S.tTop);
+  pushLimb(parts, _limbGeo(V3(0, 0, 0), mid, r, r * 0.80, 8));
+  pushLimb(parts, _limbGeo(mid, top, r * 0.80, r * 0.58, 8));
+
+  if (S.shape === 'conifer') {
+    // 雪松：主干通到树梢，多层近水平侧枝（下长上短）
+    pushLimb(parts, _limbGeo(top, V3(leanX, leanY, S.ct * 0.94), r * 0.55, r * 0.12, 7));
+    const NB = 13;
+    for (let i = 0; i < NB; i++) {
+      const t = i / (NB - 1);
+      const z = S.cb + 0.35 + (S.ct * 0.88 - S.cb) * t;
+      const az = i * 2.39996 + rnd() * 0.7;
+      const reach = S.R * (1.0 - 0.74 * t) * (0.82 + 0.36 * rnd());
+      const droop = 0.10 + 0.22 * rnd();
+      const p0 = V3(leanX * (z / S.tTop), leanY * (z / S.tTop), z);
+      const p1 = V3(p0.x + Math.cos(az) * reach, p0.y + Math.sin(az) * reach, z - reach * droop);
+      const br = r * (0.46 - 0.22 * t);
+      pushLimb(parts, _limbGeo(p0, p1, br, br * 0.22, 6));
+      // 二级小枝
+      for (let k = 0; k < 2; k++) {
+        const f = 0.45 + 0.35 * k + rnd() * 0.12;
+        const q0 = p0.clone().lerp(p1, f);
+        const a2 = az + (rnd() < 0.5 ? 1 : -1) * (0.5 + rnd() * 0.5);
+        const L2 = reach * (0.32 + 0.22 * rnd());
+        const q1 = V3(q0.x + Math.cos(a2) * L2, q0.y + Math.sin(a2) * L2, q0.z - L2 * (0.10 + 0.20 * rnd()));
+        pushLimb(parts, _limbGeo(q0, q1, br * 0.30, br * 0.10, 5));
+      }
+    }
+    return mergeGeometries(parts, false);
+  }
+
+  // 阔叶 / 柱形（银杏）
+  const NB = S.shape === 'column' ? 7 : 6;
+  for (let i = 0; i < NB; i++) {
+    const az = i / NB * 6.2832 + rnd() * 0.9;
+    const z0 = S.tTop * (0.50 + 0.36 * rnd());
+    const reach = S.R * (S.shape === 'column' ? 0.55 : 0.62 + 0.30 * rnd());
+    const p0 = V3(leanX * (z0 / S.tTop), leanY * (z0 / S.tTop), z0);
+    const p1 = V3(p0.x + Math.cos(az) * reach, p0.y + Math.sin(az) * reach, Math.min(S.ct - 0.35, z0 + (S.ct - z0) * (0.50 + 0.28 * rnd())));
+    const br = r * (0.46 + 0.22 * rnd());
+    pushLimb(parts, _limbGeo(p0, p1, br, br * 0.24, 6));
+    for (let k = 0; k < 3; k++) {
+      const f = 0.42 + 0.24 * k + rnd() * 0.10;
+      const q0 = p0.clone().lerp(p1, f);
+      const a2 = az + (rnd() < 0.5 ? 1 : -1) * (0.55 + rnd() * 0.75);
+      const L2 = S.R * (0.26 + 0.26 * rnd());
+      const q1 = V3(q0.x + Math.cos(a2) * L2, q0.y + Math.sin(a2) * L2, q0.z + (S.ct - q0.z) * (0.18 + 0.22 * rnd()));
+      pushLimb(parts, _limbGeo(q0, q1, br * 0.34, br * 0.10, 5));
+      for (let k2 = 0; k2 < 2; k2++) {
+        const r0 = q0.clone().lerp(q1, 0.55 + 0.35 * k2);
+        const a3 = a2 + (rnd() - 0.5) * 1.7;
+        const L3 = L2 * (0.42 + 0.25 * rnd());
+        const r1 = V3(r0.x + Math.cos(a3) * L3, r0.y + Math.sin(a3) * L3, r0.z + (S.ct - r0.z) * (0.10 + 0.16 * rnd()));
+        pushLimb(parts, _limbGeo(r0, r1, br * 0.13, br * 0.045, 4));
+      }
+    }
+  }
+  return mergeGeometries(parts.filter(Boolean), false);
+}
+
+function buildTreeLeafGeo(kind) {
+  const S = TREE_SPECS[kind];
+  const rnd = mulberry32u(S.seed * 13 + 7);
+  const base = new THREE.PlaneGeometry(1, 1);
+  const geos = [];
+  const P = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), Sc = new THREE.Vector3(1, 1, 1);
+  const M = new THREE.Matrix4();
+  const cz = (S.cb + S.ct) / 2;
+  const rz = (S.ct - S.cb) / 2;
+  const add = (x, y, z, rx, ry, rz2, size) => {
+    E.set(rx, ry, rz2); Q.setFromEuler(E); P.set(x, y, z); Sc.set(size, size, size);
+    M.compose(P, Q, Sc);
+    const g = base.clone(); g.applyMatrix4(M);
+    geos.push(g);
+  };
+  for (let i = 0; i < S.cards; i++) {
+    if (S.shape === 'conifer') {
+      // 水平层片：越靠下越长、越靠外越垂
+      const t = Math.pow(rnd(), 0.85);
+      const z = S.cb + 0.3 + (S.ct * 0.93 - S.cb - 0.3) * t;
+      const tierR = S.R * (1.0 - 0.78 * t) * (0.55 + 0.55 * rnd());
+      const az = rnd() * 6.2832;
+      const rr = tierR * (0.55 + 0.45 * rnd());
+      const x = Math.cos(az) * rr * 0.85, y = Math.sin(az) * rr * 0.85;
+      const size = S.cs[0] + (S.cs[1] - S.cs[0]) * rnd() * (1 - 0.35 * t);
+      const rx = -Math.PI / 2 + (rnd() - 0.5) * 1.1 + 0.18 * (t - 0.3);
+      const rz2 = (rnd() - 0.5) * 0.9;
+      add(x, y, z, rx, rnd() * 6.2832, rz2, size);
+    } else if (S.shape === 'shrub') {
+      const u = rnd(), th = rnd() * 6.2832, su = Math.sqrt(Math.max(0, 1 - u * u));
+      const f = 0.45 + 0.62 * Math.pow(rnd(), 0.5);
+      const x = su * Math.cos(th) * S.R * f, y = su * Math.sin(th) * S.R * f;
+      const z = Math.max(0.18, 0.15 + Math.abs(u) * (S.ct - 0.15) * f * 1.05);
+      const size = S.cs[0] + (S.cs[1] - S.cs[0]) * rnd();
+      add(x, y, z, (rnd() - 0.5) * 2.4, rnd() * 6.2832, (rnd() - 0.5) * 1.6, size);
+    } else {
+      // 椭球壳 + 少量内部填充：先取随机方向，再偏向树冠外壳
+      const u = rnd() * 2 - 1, th = rnd() * 6.2832, su = Math.sqrt(Math.max(0, 1 - u * u));
+      const f = 0.50 + 0.50 * Math.pow(rnd(), 0.42);
+      const x = su * Math.cos(th) * S.R * f, y = su * Math.sin(th) * S.R * f;
+      const z = cz + u * rz * f * (S.shape === 'column' ? 1.02 : 0.98);
+      const size = (S.cs[0] + (S.cs[1] - S.cs[0]) * rnd()) * (0.80 + 0.28 * f);
+      add(x, y, z, (rnd() - 0.5) * 2.2, rnd() * 6.2832, (rnd() - 0.5) * 1.7, size);
+    }
+  }
+  const out = mergeGeometries(geos, false);
+  base.dispose();
+  return out;
+}
+
+function upgradeTrees() {
+  const leafMeshes = {
+    platanus: 'TreeMesh_Platanus_1', sophora: 'TreeMesh_Sophora_1', ginkgo: 'TreeMesh_Ginkgo_1',
+    pine: 'TreeMesh_Pine_1', camphor: 'TreeMesh_Camphor_1', cherry: 'TreeMesh_Ornamental_1', shrub: '6B_7_灌木',
+  };
+  const trunkMeshes = {
+    platanus: 'TreeMesh_Platanus', sophora: 'TreeMesh_Sophora', ginkgo: 'TreeMesh_Ginkgo',
+    pine: 'TreeMesh_Pine', camphor: 'TreeMesh_Camphor', cherry: 'TreeMesh_Ornamental',
+  };
+  const byName = {};
+  root.traverse((o) => { if (o.isInstancedMesh && o.name) byName[o.name] = o; });
+  let done = 0, cards = 0;
+  for (const kind of Object.keys(leafMeshes)) {
+    const lm = byName[leafMeshes[kind]];
+    if (!lm) continue;
+    try {
+      if (!REALM['tex_' + kind]) REALM['tex_' + kind] = makeLeafClusterTex(kind);
+      const mat = new THREE.MeshLambertMaterial({
+        name: '树叶_写实_' + kind,
+        map: REALM['tex_' + kind],
+        color: 0xffffff,
+        side: THREE.DoubleSide,
+        alphaTest: 0.40,
+        transparent: false,
+        depthWrite: true,
+      });
+      const tm = trunkMeshes[kind] ? byName[trunkMeshes[kind]] : null;
+      lm.geometry.dispose();
+      lm.geometry = buildTreeLeafGeo(kind);
+      lm.material = mat;
+      lm.castShadow = true;
+      lm.receiveShadow = false;
+      if (tm) {
+        const bark = tm.material;
+        tm.geometry.dispose();
+        tm.geometry = buildTreeTrunkGeo(kind);
+        if (bark) { bark.roughness = 0.90; bark.metalness = 0.0; bark.needsUpdate = true; }
+        tm.castShadow = true;
+      } else if (kind === 'shrub') {
+        lm.castShadow = true;
+      }
+      cards += lm.count * TREE_SPECS[kind].cards;
+      done++;
+    } catch (e) {
+      console.warn('[写实模型] 树种构建失败', kind, e);
+    }
+  }
+  REALM.trees = done;
+  REALM.cards = cards;
+  console.info(`[写实模型] 树木已替换 ${done} 个树种，叶簇面片约 ${fmt(cards)} 个`);
+}
+
+// ---------------------------- 纯色材质：世界坐标程序化纹理 ----------------------------
+const REAL_GLSL = `
+float rHash(vec2 p){ p = fract(p * vec2(127.31, 311.7)); p += dot(p, p + 34.56); return fract(p.x * p.y); }
+float rNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  float a = rHash(i), b = rHash(i+vec2(1.0,0.0)), c = rHash(i+vec2(0.0,1.0)), d = rHash(i+vec2(1.0,1.0));
+  return mix(mix(a,b,f.x), mix(c,d,f.x), f.y); }
+float rFbm(vec2 p){ float v = 0.0, a = 0.5; for (int i=0;i<4;i++){ v += a*rNoise(p); p = p*2.03 + 17.3; a *= 0.5; } return v; }
+`;
+
+function injectRealShader(mat, key, body) {
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'varying vec3 vRealW;\n' + shader.vertexShader.replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n  vRealW = (modelMatrix * vec4(transformed, 1.0)).xyz;'
+    );
+    shader.fragmentShader = 'varying vec3 vRealW;\n' + REAL_GLSL + '\n' + shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\n' + body
+    );
+  };
+  mat.customProgramCacheKey = () => 'real_' + key;
+  mat.needsUpdate = true;
+}
+
+// 花带：暗绿枝叶底 + 团簇状花朵（颜色取材质自身 diffuseColor）
+const FRAG_FLOWER = `
+{
+  vec2 p = vRealW.xy;
+  float macro = rFbm(p * 0.42 + 3.1);
+  float clump = rFbm(p * 2.30 + 7.7);
+  float leafN = rNoise(p * 9.0) * 0.6 + rNoise(p * 21.0) * 0.4;
+  float fleck = rNoise(p * 58.0 + 11.0);
+  vec3 leafA = vec3(0.055, 0.090, 0.038);
+  vec3 leafB = vec3(0.130, 0.190, 0.078);
+  vec3 leaf = mix(leafA, leafB, clamp(clump * 0.95 + leafN * 0.30, 0.0, 1.0));
+  float bloom = smoothstep(0.40, 0.62, clump * 0.66 + macro * 0.26 + fleck * 0.22);
+  bloom *= smoothstep(0.24, 0.50, leafN + 0.30 * clump);
+  vec3 blossom = diffuseColor.rgb * (0.92 + 0.42 * fleck + 0.25 * leafN);
+  vec3 col = mix(leaf, blossom, bloom * 0.93);
+  col *= 0.86 + 0.26 * macro;
+  diffuseColor.rgb = col;
+}
+`;
+
+// 广场石材铺装：0.95 m 见方石板 + 逐块色调 + 缝线 + 细颗粒
+function fragPaver(slab, jointW) {
+  return `
+{
+  vec2 p = vRealW.xy;
+  vec2 q = p / ${slab.toFixed(2)};
+  vec2 cell = floor(q);
+  vec2 f = fract(q);
+  float h = rHash(cell + 7.0);
+  float tone = 0.88 + 0.24 * h;
+  float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+  float joint = smoothstep(0.0, ${jointW.toFixed(3)}, edge);
+  float g1 = rNoise(p * 21.0);
+  float g2 = rNoise(p * 64.0);
+  vec3 col = diffuseColor.rgb * tone * (0.84 + 0.22 * g1 + 0.10 * g2);
+  col *= mix(0.62, 1.0, joint);
+  col *= 0.90 + 0.18 * rFbm(p * 0.17 + 4.0);
+  diffuseColor.rgb = col;
+}
+`;
+}
+
+const FRAG_RUBBER = `
+{
+  vec2 p = vRealW.xy;
+  float fine = rNoise(p * 38.0) * 0.55 + rNoise(p * 96.0) * 0.45;
+  diffuseColor.rgb *= (0.78 + 0.40 * fine) * (0.90 + 0.20 * rFbm(p * 0.45 + 2.0));
+}
+`;
+
+const FRAG_BRICK = `
+{
+  vec2 p = vRealW.xy;
+  vec2 q = p / vec2(0.42, 0.115);
+  q.x += step(0.5, fract(floor(q.y) * 0.5)) * 0.5;
+  vec2 f = fract(q);
+  vec2 cell = floor(q);
+  float tone = 0.82 + 0.32 * rHash(cell + 3.0);
+  float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+  float joint = smoothstep(0.0, 0.055, edge);
+  vec3 col = diffuseColor.rgb * tone * (0.84 + 0.26 * rNoise(p * 30.0));
+  col *= mix(0.55, 1.0, joint);
+  diffuseColor.rgb = col;
+}
+`;
+
+const FRAG_ROOF_PLAIN = `
+{
+  vec2 p = vRealW.xy;
+  float n = rFbm(p * 0.55 + 5.0) * 0.65 + rNoise(p * 16.0) * 0.35;
+  diffuseColor.rgb *= 0.84 + 0.28 * n;
+}
+`;
+
+function patchRealSolids() {
+  const flowerCol = {
+    '设施_花带_玫红': 0x9e4562, '设施_花带_金黄': 0xb9963c, '设施_花带_紫蓝': 0x6a5f9a,
+    '设施_花带_绯红': 0x9c3f3e, '设施_花带_雪白': 0xcfc8bb, '设施_花带_橙红': 0xb9673a,
+  };
+  const seen = new Set();
+  let n = 0;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || seen.has(m.uuid)) continue;
+      seen.add(m.uuid);
+      const nm = m.name || '';
+      if (flowerCol[nm] !== undefined) {
+        m.color.setHex(flowerCol[nm]);
+        m.roughness = 0.86; m.metalness = 0;
+        injectRealShader(m, 'flower', FRAG_FLOWER); n++;
+      } else if (nm === '设施_花带_砖沿') {
+        m.color.setHex(0x9c7f68);
+        m.roughness = 0.84;
+        injectRealShader(m, 'brick', FRAG_BRICK); n++;
+      } else if (nm === '铺装_中心_红棕陶土') {
+        m.color.setHex(0xa2694f);
+        m.roughness = 0.80;
+        injectRealShader(m, 'pav_c_red', fragPaver(0.9, 0.030)); n++;
+      } else if (nm === '铺装_中心_深灰玄武岩') {
+        m.color.setHex(0x4e5155);
+        m.roughness = 0.58;
+        injectRealShader(m, 'pav_c_basalt', fragPaver(0.9, 0.026)); n++;
+      } else if (nm === '铺装_中心_暖白花岗岩') {
+        m.color.setHex(0xc9c4b8);
+        m.roughness = 0.66;
+        injectRealShader(m, 'pav_c_granite', fragPaver(0.9, 0.026)); n++;
+      } else if (nm === '铺装_中心_中灰荔枝面') {
+        m.color.setHex(0x8c8a85);
+        m.roughness = 0.82;
+        injectRealShader(m, 'pav_c_grey', fragPaver(0.9, 0.026)); n++;
+      } else if (nm === '铺装_绿道_红色塑胶') {
+        m.color.setHex(0x98453a);
+        m.roughness = 0.82;
+        injectRealShader(m, 'rubber', FRAG_RUBBER); n++;
+      } else if (nm === '屋面_远景深灰') {
+        m.color.setHex(0x6e7276);
+        m.roughness = 0.92;
+        injectRealShader(m, 'roofplain', FRAG_ROOF_PLAIN); n++;
+      }
+    }
+  });
+  REALM.solid = n;
+  console.info(`[写实模型] 纯色材质程序化纹理 ${n} 个`);
+}
+
+// ---------------------------- 地面 / 立面写实贴图 ----------------------------
+function loadRealTextures() {
+  const loader = new THREE.TextureLoader();
+  const colorFiles = [];
+  for (const k of Object.keys(REAL_GROUND)) if (!colorFiles.includes(REAL_GROUND[k].tex)) colorFiles.push(REAL_GROUND[k].tex);
+  const normalFiles = ['n_grain'];
+  for (const k of Object.keys(REAL_FACADE)) normalFiles.push('n_' + REAL_FACADE[k][0]);
+  const maxAniso = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  const ver = '?v=' + REALM.version;
+  const loadOne = (name, srgb, flipY) => new Promise((res, rej) => {
+    loader.load('./assets/real/' + name + '.jpg' + ver, (t) => {
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.anisotropy = maxAniso;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      t.magFilter = THREE.LinearFilter;
+      t.generateMipmaps = true;
+      if (flipY !== undefined) t.flipY = flipY;
+      t.needsUpdate = true;
+      res(t);
+    }, undefined, () => rej(new Error('real tex ' + name)));
+  });
+  const jobs = [];
+  const out = {};
+  for (const f of colorFiles) jobs.push(loadOne(f, true).then(t => { out[f] = t; }));
+  for (const f of normalFiles) jobs.push(loadOne(f, false, false).then(t => { out[f] = t; }));
+  return Promise.all(jobs).then(() => out);
+}
+
+function applyRealSurfaces(tex) {
+  const seen = new Set();
+  let n = 0, fn = 0;
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || seen.has(m.uuid)) continue;
+      seen.add(m.uuid);
+      const nm = m.name || '';
+      const g = REAL_GROUND[nm];
+      if (g && tex[g.tex]) {
+        m.map = tex[g.tex];
+        m.color.setHex(0xffffff);
+        if (g.rough !== undefined) m.roughness = g.rough;
+        if (g.nrm) {
+          m.normalMap = tex['n_grain'];
+          m.normalScale = new THREE.Vector2(g.nrm, g.nrm);
+        }
+        m.needsUpdate = true; n++;
+        continue;
+      }
+      const f = REAL_FACADE[nm];
+      if (f && tex['n_' + f[0]]) {
+        m.normalMap = tex['n_' + f[0]];
+        m.normalScale = new THREE.Vector2(f[1], f[1]);
+        m.needsUpdate = true; fn++;
+      }
+    }
+  });
+  REALM.mats = n;
+  REALM.facades = fn;
+  REALM.tex = Object.keys(tex).length;
+  REALM.ready = true;
+  console.info(`[写实模型] 贴图 ${REALM.tex} 张，地面/铺装/屋面 ${n} 个、立面法线 ${fn} 个材质已替换`);
+}
+
+function upgradeRealModel() {
+  try { upgradeTrees(); } catch (e) { console.warn('[写实模型] 树木升级失败', e); }
+  try { patchRealSolids(); } catch (e) { console.warn('[写实模型] 纯色材质升级失败', e); }
+  loadRealTextures().then((tex) => {
+    applyRealSurfaces(tex);
+  }).catch((e) => {
+    console.warn('[写实模型] 贴图加载失败', e);
+    REALM.ready = true;
+  });
+}
+
 function initUltraPipeline() {
   if (!renderer) return;
   ensureUltraTextures();
@@ -770,6 +1429,7 @@ function initUltraPipeline() {
     ULTRA.composer = new EffectComposer(renderer, rt);
     ULTRA.composer.setPixelRatio(renderer.getPixelRatio());
     ULTRA.composer.setSize(window.innerWidth, window.innerHeight);
+    renderer.info.autoReset = false;
     ULTRA.renderPass = new RenderPass(scene, activeCam);
     ULTRA.composer.addPass(ULTRA.renderPass);
     ULTRA.bloom = new UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.25, 0.6, 0.9);
@@ -1091,38 +1751,86 @@ function mulberry32(a) {
 }
 
 // 生成远景楼立面贴图：白天灰墙暗窗 + 夜间亮窗自发光；顶部预留屋顶色带
-function makeFarFacadeTex(rnd, floors, bays, wallCol, litProb) {
-  const W = 256, H = 256, ROOF = 26;
+function makeFarFacadeTex(rnd, floors, bays, wallCol, litProb, opts) {
+  const W = 512, H = 512, ROOF = 46;
   const cvM = document.createElement('canvas'); cvM.width = W; cvM.height = H;
   const cvE = document.createElement('canvas'); cvE.width = W; cvE.height = H;
   const g = cvM.getContext('2d'), ge = cvE.getContext('2d');
-  g.fillStyle = wallCol; g.fillRect(0, 0, W, H);
-  g.fillStyle = '#4a5058'; g.fillRect(0, 0, W, ROOF);            // 屋顶
-  ge.fillStyle = '#000000'; ge.fillRect(0, 0, W, H);
+  const hex2rgb = (h) => { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const shade = (h, d) => {
+    const c = hex2rgb(h);
+    const f = d >= 0 ? (v) => Math.round(v + (255 - v) * d) : (v) => Math.round(v * (1 + d));
+    return `rgb(${f(c[0])},${f(c[1])},${f(c[2])})`;
+  };
+  // 墙面：下深上浅的轻微环境遮蔽 + 竖向雨水痕
+  const wg = g.createLinearGradient(0, ROOF, 0, H);
+  wg.addColorStop(0, shade(wallCol, 0.05));
+  wg.addColorStop(0.55, shade(wallCol, 0.0));
+  wg.addColorStop(1, shade(wallCol, -0.12));
+  g.fillStyle = wg; g.fillRect(0, ROOF, W, H - ROOF);
+  for (let i = 0; i < 30; i++) {
+    const x = rnd() * W, w = 2 + rnd() * 10;
+    g.fillStyle = `rgba(${rnd() < 0.5 ? '30,32,34' : '235,232,224'},${0.02 + rnd() * 0.035})`;
+    g.fillRect(x, ROOF + rnd() * 40, w, H - ROOF);
+  }
+  // 屋顶：砾石灰面 + 女儿墙亮边 + 设备
+  g.fillStyle = '#5d6266'; g.fillRect(0, 0, W, ROOF);
+  for (let i = 0; i < 90; i++) {
+    const v = 70 + rnd() * 55 | 0;
+    g.fillStyle = `rgba(${v},${v + 2},${v + 4},0.35)`;
+    g.fillRect(rnd() * W, rnd() * (ROOF - 8), 3 + rnd() * 9, 2 + rnd() * 3);
+  }
+  g.fillStyle = shade(wallCol, 0.24); g.fillRect(0, ROOF - 5, W, 5);
+  g.fillStyle = 'rgba(20,22,24,0.35)'; g.fillRect(0, ROOF, W, 2);
+  for (let i = 0; i < 5; i++) {
+    const x = 20 + rnd() * (W - 70), w = 14 + rnd() * 26, hh = 8 + rnd() * 10;
+    g.fillStyle = `rgb(${88 + rnd() * 30 | 0},${92 + rnd() * 30 | 0},${98 + rnd() * 30 | 0})`;
+    g.fillRect(x, 10 + rnd() * 12, w, hh);
+    g.fillStyle = 'rgba(20,22,24,0.35)'; g.fillRect(x, 10 + 15, w, 3);
+  }
+  // 立面：逐层楼板线 + 逐开间窗（渐变玻璃 / 窗帘 / 阳台 / 夜间亮窗）
   const fh = (H - ROOF) / floors, bw = W / bays;
   for (let r = 0; r < floors; r++) {
     const y0 = ROOF + r * fh;
-    // 层间带（略暗的混凝土线）
-    g.fillStyle = 'rgba(22,26,32,0.34)'; g.fillRect(0, y0, W, Math.max(1, fh * 0.14));
+    g.fillStyle = 'rgba(16,20,24,0.28)'; g.fillRect(0, y0 + fh * 0.87, W, Math.max(1, fh * 0.13));
+    g.fillStyle = 'rgba(255,255,255,0.07)'; g.fillRect(0, y0 + fh * 0.85, W, 1);
     for (let b = 0; b < bays; b++) {
-      const x0 = b * bw, pad = bw * 0.19, padv = fh * 0.24;
-      const w = bw - 2 * pad, h = fh - 2 * padv;
-      const sh = 0.72 + rnd() * 0.5;
-      g.fillStyle = `rgb(${Math.round(24 + 26 * sh)},${Math.round(34 + 34 * sh)},${Math.round(44 + 40 * sh)})`;
-      g.fillRect(x0 + pad, y0 + padv, w, h);
-      if (rnd() < 0.18) { g.fillStyle = 'rgba(170,186,200,0.16)'; g.fillRect(x0 + pad, y0 + padv, w, h * 0.32); }
+      const x0 = b * bw, pad = bw * 0.17, padv = fh * 0.21;
+      const w = bw - 2 * pad, h2 = fh - 2 * padv;
+      g.fillStyle = 'rgba(28,32,36,0.60)'; g.fillRect(x0 + pad - 1.5, y0 + padv - 1.5, w + 3, h2 + 3);
+      const li = 0.62 + rnd() * 0.62;
+      const gg = g.createLinearGradient(0, y0 + padv, 0, y0 + padv + h2);
+      gg.addColorStop(0, `rgb(${Math.round(62 * li + 20)},${Math.round(78 * li + 22)},${Math.round(92 * li + 26)})`);
+      gg.addColorStop(1, `rgb(${Math.round(26 * li + 8)},${Math.round(38 * li + 10)},${Math.round(50 * li + 12)})`);
+      g.fillStyle = gg; g.fillRect(x0 + pad, y0 + padv, w, h2);
+      if (rnd() < 0.30) { g.fillStyle = 'rgba(196,196,190,0.20)'; g.fillRect(x0 + pad, y0 + padv, w, h2 * (0.3 + rnd() * 0.4)); }
+      if (rnd() < 0.12) { g.fillStyle = 'rgba(70,120,160,0.18)'; g.fillRect(x0 + pad, y0 + padv + h2 * 0.55, w, h2 * 0.45); }
+      if (opts && opts.balcony && rnd() < 0.42) {
+        g.fillStyle = 'rgba(214,210,200,0.34)'; g.fillRect(x0 + pad - 2, y0 + padv + h2 - 1.5, w + 4, 2.5);
+        g.fillStyle = 'rgba(40,46,52,0.35)'; g.fillRect(x0 + pad - 1, y0 + padv + h2 - 3.5, w + 2, 2);
+      }
       if (rnd() < litProb) {
-        const warm = rnd() < 0.74, a = 0.42 + rnd() * 0.58;
+        const warm = rnd() < 0.76, a = 0.42 + rnd() * 0.56;
         ge.fillStyle = warm
-          ? `rgba(255,${Math.round(202 + rnd() * 28)},${Math.round(132 + rnd() * 34)},${a})`
-          : `rgba(${Math.round(196 + rnd() * 34)},${Math.round(220 + rnd() * 24)},255,${a})`;
-        ge.fillRect(x0 + pad, y0 + padv, w, h);
+          ? `rgba(255,${Math.round(204 + rnd() * 26)},${Math.round(134 + rnd() * 32)},${a})`
+          : `rgba(${Math.round(198 + rnd() * 32)},${Math.round(220 + rnd() * 24)},255,${a})`;
+        ge.fillRect(x0 + pad, y0 + padv, w, h2);
       }
     }
   }
+  // 竖向结构分缝（每两开间一明一暗）
+  for (let b = 0; b < bays; b += 2) {
+    g.fillStyle = 'rgba(255,255,255,0.055)'; g.fillRect(b * bw, ROOF, 1.2, H - ROOF);
+    g.fillStyle = 'rgba(0,0,0,0.10)'; g.fillRect(b * bw + 1.2, ROOF, 1.2, H - ROOF);
+  }
+  // 底层基座压暗
+  g.fillStyle = 'rgba(20,22,24,0.22)'; g.fillRect(0, H - fh * 0.55, W, fh * 0.55);
   const map = new THREE.CanvasTexture(cvM); map.colorSpace = THREE.SRGBColorSpace;
   const em = new THREE.CanvasTexture(cvE); em.colorSpace = THREE.SRGBColorSpace;
-  for (const t of [map, em]) { t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 8; }
+  for (const t of [map, em]) {
+    t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; t.anisotropy = 8;
+    t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter;
+  }
   return { map, em, roofV: 1 - (ROOF * 0.5) / H };
 }
 
@@ -1167,7 +1875,7 @@ function buildRidgeMesh(radius, baseH, ampH, seed) {
 async function initFarCity() {
   let fc;
   try {
-    const res = await fetch('./assets/far_city.json?v=20261230a');
+    const res = await fetch('./assets/far_city.json?v=20261230b');
     fc = await res.json();
   } catch (e) { console.warn('far_city.json 读取失败', e); return; }
   const group = new THREE.Group();
@@ -1178,15 +1886,15 @@ async function initFarCity() {
 
   // 1) 远景建筑（三档高度 → 三套楼层贴图）
   const buckets = [
-    { key: 'low',  ref: 18, floors: 5,  bays: 6, wall: '#8b929a', lit: 0.20, tintLo: 0.80, tintHi: 1.06 },
-    { key: 'mid',  ref: 40, floors: 11, bays: 8, wall: '#818892', lit: 0.24, tintLo: 0.78, tintHi: 1.02 },
-    { key: 'tall', ref: 80, floors: 20, bays: 9, wall: '#6b7480', lit: 0.31, tintLo: 0.80, tintHi: 1.04 },
+    { key: 'low',  ref: 18, floors: 5,  bays: 6, wall: '#86817a', lit: 0.20, tintLo: 0.66, tintHi: 0.94, balcony: true },
+    { key: 'mid',  ref: 40, floors: 12, bays: 8, wall: '#82827e', lit: 0.24, tintLo: 0.66, tintHi: 0.93 },
+    { key: 'tall', ref: 80, floors: 22, bays: 9, wall: '#727c86', lit: 0.31, tintLo: 0.70, tintHi: 0.95 },
   ];
   let bcount = 0;
   for (const b of buckets) {
     const list = fc.buckets[b.key] || [];
     if (!list.length) continue;
-    const tex = makeFarFacadeTex(rnd, b.floors, b.bays, b.wall, b.lit);
+    const tex = makeFarFacadeTex(rnd, b.floors, b.bays, b.wall, b.lit, b);
     const mat = new THREE.MeshLambertMaterial({
       map: tex.map, emissiveMap: tex.em, emissive: 0xffffff, emissiveIntensity: 0, color: 0xffffff,
     });
@@ -1203,8 +1911,8 @@ async function initFarCity() {
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
       const t = b.tintLo + rnd() * (b.tintHi - b.tintLo);
-      const warm = rnd() < 0.35 ? 1.03 : 0.98;
-      col.setRGB(t * warm, t, t * (warm > 1 ? 0.97 : 1.02));
+      const warm = rnd() * 0.12 - 0.04;                       // -0.04（冷灰）..0.08（暖米）
+      col.setRGB(t * (1 + warm), t, t * (1 - warm * 0.85));
       mesh.setColorAt(i, col);
     }
     mesh.instanceMatrix.needsUpdate = true;
@@ -1217,7 +1925,7 @@ async function initFarCity() {
 
   // 2) 田野 / 绿地斑块
   if ((fc.patches || []).length) {
-    const pal = [0x5c7a44, 0x68884e, 0x4a653c, 0x7c7650, 0x6a5f45];
+    const pal = [0x6b7458, 0x767e60, 0x5d684e, 0x7c7560, 0x6d6552];
     const pGeo = new THREE.CircleGeometry(1, 12);
     const pMat = new THREE.MeshLambertMaterial({ color: 0xd8d8d0 });
     pMat.name = 'far_patch';
@@ -1289,7 +1997,18 @@ function applyFarCityTime(key) {
   if (!FAR.ready) return;
   const c = TIME_CFG[key];
   const night = key === 'night' ? 1 : (key === 'dusk' ? 0.55 : 0);
-  for (const m of FAR.bldMats) m.emissiveIntensity = night * 1.22;
+  for (const m of FAR.bldMats) {
+    m.emissiveIntensity = night * 1.22;
+    // 远景墙体随时段调色：黄昏偏暖、夜间压暗（窗灯不受 color 影响仍亮）
+    if (key === 'dusk') m.color.setRGB(1.0, 0.87, 0.78);
+    else if (night > 0.9) m.color.setRGB(0.34, 0.40, 0.52);
+    else m.color.setRGB(1, 1, 1);
+  }
+  if (FAR.patchMat) {
+    if (key === 'dusk') FAR.patchMat.color.setRGB(1.0, 0.86, 0.74);
+    else if (night > 0.9) FAR.patchMat.color.setRGB(0.22, 0.25, 0.33);
+    else FAR.patchMat.color.setRGB(1, 1, 1);
+  }
   if (FAR.lampMat) {
     FAR.lampMat.opacity = night * 0.95;
     if (FAR.lampDots) FAR.lampDots.visible = night > 0.02;
@@ -1303,19 +2022,19 @@ function applyFarCityTime(key) {
 // ------------------------------ 加载模型 ----------------------------------
 async function loadMetaAndModel() {
   try {
-    const r = await fetch('./assets/scene_meta.json?v=20261230a');
+    const r = await fetch('./assets/scene_meta.json?v=20261230b');
     sceneMeta = await r.json();
     updateKPI(sceneMeta.data_stats || {});
     updateChart(sceneMeta.data_stats || {});
   } catch (e) {
     console.warn('scene_meta.json 读取失败', e);
   }
-  $('load-stage').textContent = '正在加载城市模型（67 MB）…';
+  $('load-stage').textContent = '正在加载城市模型（73 MB）…';
   $('load-bar').style.width = '8%';
 
   const loader = new GLTFLoader();
   loader.load(
-    './assets/zhengzhou_04jubu.glb?v=20261230a',
+    './assets/zhengzhou_04jubu.glb?v=20261230b',
     (gltf) => {
       $('load-stage').textContent = '正在构建图层与建筑索引…';
       $('load-bar').style.width = '88%';
@@ -1419,10 +2138,12 @@ async function loadMetaAndModel() {
       BUILDINGS.forEach((b, i) => { b.index = i; for (const m of b.meshes) m.userData._bIdx = i; });
       mergeBuildingsByMaterial();
       enhanceMaterials(root);
+      upgradeRealModel();
       initLampSystem();
       window.__CITY__ = {
         scene, root, renderer, BUILDINGS, buildingMeshes, controls, camera: () => activeCam, goPreset, applyTime,
         setLampSwitch, LAMP, FAR, waterUniforms, skyMat, ULTRA, setUltra, buildEnvMap, applyPostForTime, POST_CFG,
+        REALM, upgradeRealModel,
       };
       window.__WATER_CHECK__ = {
         meshes: layerObjects.water.filter(o => o.material === waterMaterial).length,
@@ -1833,7 +2554,7 @@ function updateHUD() {
   const now = performance.now();
   if (now - fpsLast >= 700) {
     $('fps').textContent = Math.round(fpsFrames * 1000 / (now - fpsLast)) + ' FPS';
-    $('draw-info').textContent = renderer.info.render.calls + ' draw calls';
+    $('draw-info').textContent = (_frameDrawCalls || renderer.info.render.calls) + ' draw calls';
     fpsFrames = 0; fpsLast = now;
   }
 }
@@ -1849,7 +2570,7 @@ const _ZAXIS = new THREE.Vector3(0, 0, 1);
 
 async function initTraffic() {
   try {
-    const res = await fetch('./assets/traffic.json?v=20261230a');
+    const res = await fetch('./assets/traffic.json?v=20261230b');
     const tj = await res.json();
     setupTraffic(tj);
   } catch (e) {
@@ -2033,6 +2754,7 @@ function updateTraffic(dt) {
 }
 
 let _lastFrameT = performance.now();
+let _frameDrawCalls = 0;
 function animate() {
   requestAnimationFrame(animate);
   const _now = performance.now();
@@ -2052,8 +2774,10 @@ function animate() {
   updateTraffic(_dt);
   updateLampLights(_now, false);
   controls.update();
+  renderer.info.reset();
   if (ULTRA.on && ULTRA.ready && ULTRA.composer) ULTRA.composer.render();
   else renderer.render(scene, activeCam);
+  _frameDrawCalls = renderer.info.render.calls;
   updateHUD();
 }
 
